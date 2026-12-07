@@ -22,7 +22,10 @@
       <div class="flex items-center gap-3">
         <div class="w-9 h-9 rounded-lg bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 font-bold">AP</div>
         <div>
-          <h1 class="text-lg font-bold tracking-tight text-white">AlphaPulse 美股動能戰情室</h1>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-lg font-bold tracking-tight text-white">AlphaPulse 美股動能戰情室</h1>
+            <span id="sessionBadge" class="hidden px-2 py-0.5 rounded-full text-[11px] font-medium"></span>
+          </div>
           <div class="flex items-center gap-2 text-xs text-slate-400">
             <span id="dataStatusBadge" class="inline-block w-2 h-2 rounded-full bg-amber-400"></span>
             <span id="lastUpdated">正在載入 signals.json...</span>
@@ -90,9 +93,9 @@
             <tr>
               <th class="px-4 py-3">標的 / 板塊</th>
               <th class="px-4 py-3">訊號燈號</th>
-              <th class="px-4 py-3 text-right">收市價 / 漲跌</th>
+              <th class="px-4 py-3 text-right">現價 / 漲跌</th>
               <th class="px-4 py-3 text-center">RS 強度</th>
-              <th class="px-4 py-3 text-center">量比 / 平均K</th>
+              <th id="volColHeader" class="px-4 py-3 text-center">量比 / 平均K</th>
               <th class="px-4 py-3 text-right">建議進場區間</th>
               <th class="px-4 py-3 text-right">結構止損 / T1</th>
               <th class="px-4 py-3 text-center">操作</th>
@@ -121,7 +124,7 @@
               <th class="px-4 py-3">標的</th>
               <th class="px-4 py-3">買入日期</th>
               <th class="px-4 py-3 text-right">買入成本</th>
-              <th class="px-4 py-3 text-right">最新收市價</th>
+              <th class="px-4 py-3 text-right">最新價格</th>
               <th class="px-4 py-3 text-right">止損參考</th>
               <th class="px-4 py-3 text-right">帳面報酬率</th>
               <th class="px-4 py-3 text-center">操作</th>
@@ -199,7 +202,7 @@
   </div>
 
   <script>
-    let appData = { updated_at: "", market_date: "", benchmark: null, sectors: [], stocks: [] };
+    let appData = { updated_at: "", market_date: "", session_mode: "closed", session_label: "", benchmark: null, sectors: [], stocks: [] };
     let currentStock = null;
     let chartInstance = null;
     let chartMode = "standard";
@@ -238,11 +241,25 @@
 
     function initApp(data, isCloud) {
       appData = data;
+      const isIntraday = data.session_mode === "intraday";
+
       document.getElementById("dataStatusBadge").className = isCloud
-        ? "inline-block w-2 h-2 rounded-full bg-emerald-400"
+        ? (isIntraday ? "inline-block w-2 h-2 rounded-full bg-amber-400" : "inline-block w-2 h-2 rounded-full bg-emerald-400")
         : "inline-block w-2 h-2 rounded-full bg-sky-400";
       document.getElementById("lastUpdated").innerText =
-        `${isCloud ? "雲端自動同步" : "手動匯入"} | 盤後日期：${data.market_date} | 更新：${data.updated_at}`;
+        `${isCloud ? "雲端自動同步" : "手動匯入"} | 交易日：${data.market_date} | 更新：${data.updated_at}`;
+
+      const badge = document.getElementById("sessionBadge");
+      badge.classList.remove("hidden");
+      if (isIntraday) {
+        badge.className = "px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-500/20 text-amber-300 border border-amber-500/40";
+        badge.innerText = data.session_label || "尾盤預覽（預估量比）";
+      } else {
+        badge.className = "px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30";
+        badge.innerText = data.session_label || "盤後定案";
+      }
+
+      document.getElementById("volColHeader").innerText = isIntraday ? "預估量比 / 平均K" : "量比 / 平均K";
 
       if (data.benchmark) {
         const b = data.benchmark;
@@ -267,6 +284,7 @@
       const sec = document.getElementById("sectorFilter").value;
       const minRs = Number(document.getElementById("rsFilter").value);
       const haOnly = document.getElementById("haOnlyFilter").checked;
+      const isIntraday = appData.session_mode === "intraday";
 
       const filtered = (appData.stocks || []).filter(s => {
         if (q && !s.symbol.toLowerCase().includes(q) && !s.name.toLowerCase().includes(q)) return false;
@@ -287,6 +305,7 @@
         const meta = SIGNAL_MAP[s.signal] || SIGNAL_MAP.watch;
         const chgCls = s.chg1d >= 0 ? "text-emerald-400" : "text-red-400";
         const rsCls = s.rs >= 80 ? "text-emerald-400 font-bold" : s.rs >= 60 ? "text-amber-300" : "text-slate-400";
+        const estTag = isIntraday ? `<span class="text-[10px] text-amber-400 ml-0.5">估</span>` : "";
         return `
           <tr class="hover:bg-slate-800/50 transition cursor-pointer" onclick="openDetail('${s.symbol}')">
             <td class="px-4 py-3">
@@ -300,7 +319,7 @@
             </td>
             <td class="px-4 py-3 text-center font-mono ${rsCls}">${s.rs}</td>
             <td class="px-4 py-3 text-center text-xs">
-              <span class="font-mono ${s.volRatio >= 1.5 ? "text-amber-300 font-semibold" : "text-slate-400"}">${s.volRatio.toFixed(1)}x</span>
+              <span class="font-mono ${s.volRatio >= 1.5 ? "text-amber-300 font-semibold" : "text-slate-400"}">${s.volRatio.toFixed(1)}x${estTag}</span>
               <span class="ml-1.5 px-1.5 py-0.5 rounded ${s.haBullish ? "bg-emerald-500/20 text-emerald-400" : "bg-slate-800 text-slate-500"}">
                 ${s.haBullish ? "HA多" : "HA弱"}
               </span>
