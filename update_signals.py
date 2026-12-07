@@ -1,5 +1,6 @@
 import json
 from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 import yfinance as yf
@@ -70,6 +71,25 @@ def get_ticker_df(raw_data, symbol):
         df = raw_data.dropna(subset=["Open", "High", "Low", "Close"]).copy()
     return df if len(df) >= 65 else None
 
+def detect_session(market_date):
+    """判斷目前是否為美股常規盤中時段，若是則按時間比例推算全日成交量倍數"""
+    try:
+        now_et = datetime.now(ZoneInfo("America/New_York"))
+    except Exception:
+        now_et = datetime.now(timezone(timedelta(hours=-5)))
+
+    today_et = now_et.strftime("%Y-%m-%d")
+    now_mins = now_et.hour * 60 + now_et.minute
+    open_mins = 9 * 60 + 30   # 09:30 ET
+    close_mins = 16 * 60      # 16:00 ET（全日共 390 分鐘）
+
+    if market_date == today_et and open_mins < now_mins < close_mins:
+        elapsed_mins = max(15, now_mins - open_mins)
+        vol_multiplier = 390.0 / elapsed_mins
+        return "intraday", f"尾盤預覽（預估量比 ×{vol_multiplier:.2f}）", vol_multiplier
+
+    return "closed", "盤後定案", 1.0
+
 def main():
     all_symbols = ["SPY"] + list(SECTOR_ETFS.keys()) + [u[0] for u in UNIVERSE]
     print(f"Downloading data for {len(all_symbols)} tickers...")
@@ -89,6 +109,9 @@ def main():
 
     spy_close = spy_df["Close"]
     market_date = spy_df.index[-1].strftime("%Y-%m-%d")
+    session_mode, session_label, vol_multiplier = detect_session(market_date)
+    print(f"Market date: {market_date} | Mode: {session_mode} | Vol multiplier: {vol_multiplier:.3f}")
+
     spy_r20 = (spy_close.iloc[-1] / spy_close.iloc[-21] - 1) * 100
     spy_r60 = (spy_close.iloc[-1] / spy_close.iloc[-61] - 1) * 100
     spy_r120 = (spy_close.iloc[-1] / spy_close.iloc[-min(121, len(spy_close))] - 1) * 100
@@ -147,7 +170,8 @@ def main():
         raw_rs = (r20 - spy_r20) * 0.4 + (r60 - spy_r60) * 0.4 + (r120 - spy_r120) * 0.2
 
         avg_vol = float(v.iloc[-21:-1].mean()) if len(v) > 21 else float(v.mean())
-        vol_ratio = float(v.iloc[-1]) / avg_vol if avg_vol > 0 else 1.0
+        projected_vol = float(v.iloc[-1]) * vol_multiplier
+        vol_ratio = projected_vol / avg_vol if avg_vol > 0 else 1.0
 
         e20, e60, e200 = float(ema20.iloc[-1]), float(ema60.iloc[-1]), float(ema200.iloc[-1])
         atr_val = float(atr14.iloc[-1]) if np.isfinite(atr14.iloc[-1]) else price * 0.03
@@ -192,6 +216,7 @@ def main():
     # 計算全股池 RS 百分位並判定四種燈號
     rs_series = pd.Series([s["_raw_rs"] for s in temp_stocks])
     rs_ranks = (rs_series.rank(pct=True) * 99).round().astype(int)
+    vol_word = "預估量比" if session_mode == "intraday" else "量比"
 
     final_stocks = []
     for idx, s in enumerate(temp_stocks):
@@ -205,7 +230,7 @@ def main():
             s["reason"] = f"均線多頭排列＋RS {rs} 領跑大盤" + ("＋平均K線轉強" if s["haBullish"] else "")
         elif p > e20 and (e20 <= e60 or p > e200 * 0.98) and (s["chg5d"] > 2 or s["volRatio"] >= 1.2):
             s["signal"] = "bottom"
-            s["reason"] = f"站回 EMA20 轉強（5日 {s['chg5d']:+.1f}%，量比 {s['volRatio']}x），留意底部反轉突破"
+            s["reason"] = f"站回 EMA20 轉強（5日 {s['chg5d']:+.1f}%，{vol_word} {s['volRatio']}x），留意底部反轉突破"
         elif p >= e60 or rs >= 50:
             s["signal"] = "watch"
             s["reason"] = "中期結構仍穩或動能消化中，等待放量突破訊號"
@@ -224,6 +249,9 @@ def main():
     payload = {
         "updated_at": datetime.now(hkt).strftime("%Y-%m-%d %H:%M HKT"),
         "market_date": market_date,
+        "session_mode": session_mode,
+        "session_label": session_label,
+        "vol_multiplier": round(vol_multiplier, 3),
         "benchmark": benchmark,
         "sectors": sector_rows,
         "stocks": final_stocks,
