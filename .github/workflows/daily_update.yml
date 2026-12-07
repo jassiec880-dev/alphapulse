@@ -1,0 +1,40 @@
+name: Daily US Stock Signals Update
+
+on:
+  schedule:
+    # UTC 21:30 Mon-Fri = 香港時間 05:30 Tue-Sat（美股收市後自動更新）
+    - cron: '30 21 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-signals:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run signal scanner
+        run: python update_signals.py
+
+      - name: Commit and push updated signals.json
+        run: |
+          git config --local user.name "github-actions[bot]"
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git add signals.json
+          if git diff --staged --quiet; then
+            echo "No changes to commit (e.g. US market holiday)."
+          else
+            git commit -m "chore: auto-update daily US stock signals"
+            git push
+          fi
