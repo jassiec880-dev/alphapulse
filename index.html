@@ -148,7 +148,7 @@
       </div>
 
       <!-- 圖表切換 -->
-      <div class="flex items-center justify-between">
+      <div class="flex items-center justify-between flex-wrap gap-2">
         <div class="flex gap-2 text-xs">
           <button id="btnStdCandle" onclick="setChartMode('standard')" class="px-3 py-1 rounded bg-emerald-600 text-white">標準 K 線</button>
           <button id="btnHaCandle" onclick="setChartMode('ha')" class="px-3 py-1 rounded bg-slate-800 text-slate-300">平均 K 線 (Heikin-Ashi)</button>
@@ -157,6 +157,8 @@
           <span class="text-amber-400">— EMA20</span>
           <span class="text-sky-400">— EMA60</span>
           <span class="text-pink-400">— EMA200</span>
+          <span class="text-emerald-400">▲ 買入</span>
+          <span class="text-blue-400">▲ 抄底</span>
         </div>
       </div>
 
@@ -249,7 +251,6 @@
           `SPY <strong class="text-white">${b.price.toFixed(2)}</strong> <span class="${c}">(${b.chg1d >= 0 ? "+" : ""}${b.chg1d.toFixed(2)}%)</span>`;
       }
 
-      // 填充板塊選單
       const secSelect = document.getElementById("sectorFilter");
       const uniqueSectors = [...new Set(data.stocks.map(s => s.sector))];
       secSelect.innerHTML = `<option value="all">全部板塊</option>` +
@@ -418,9 +419,64 @@
       const data = chartMode === "ha" ? toHeikinAshi(currentStock.candles) : currentStock.candles;
       candleSeries.setData(data);
 
+      // 計算並標記 K 線圖上的買入／抄底訊號箭嘴
+      const candles = currentStock.candles;
+      const isBuyBar = (c) =>
+        c.ema20 != null && c.ema60 != null && c.ema200 != null &&
+        c.close > c.ema20 && c.ema20 > c.ema60 && c.close > c.ema200 &&
+        ((c.close - c.ema20) / c.ema20 <= 0.18);
+
+      const markers = [];
+      for (let i = 1; i < candles.length; i++) {
+        const c = candles[i];
+        const prev = candles[i - 1];
+        if (isBuyBar(c) && !isBuyBar(prev)) {
+          markers.push({
+            time: c.time,
+            position: "belowBar",
+            color: "#10b981",
+            shape: "arrowUp",
+            text: "買入"
+          });
+        } else if (
+          !isBuyBar(c) && c.ema20 != null && prev.ema20 != null &&
+          c.close > c.ema20 && prev.close <= prev.ema20 &&
+          (c.ema60 == null || c.ema20 <= c.ema60 || (c.ema200 != null && c.close > c.ema200 * 0.98))
+        ) {
+          markers.push({
+            time: c.time,
+            position: "belowBar",
+            color: "#3b82f6",
+            shape: "arrowUp",
+            text: "抄底"
+          });
+        }
+      }
+
+      const last = candles[candles.length - 1];
+      const hasLastMarker = markers.some(m => m.time === last.time);
+      if (currentStock.signal === "buy" && !markers.some(m => m.text === "買入") && !hasLastMarker) {
+        markers.push({
+          time: last.time,
+          position: "belowBar",
+          color: "#10b981",
+          shape: "arrowUp",
+          text: "買進中"
+        });
+      } else if (currentStock.signal === "bottom" && !hasLastMarker) {
+        markers.push({
+          time: last.time,
+          position: "belowBar",
+          color: "#3b82f6",
+          shape: "arrowUp",
+          text: "抄底"
+        });
+      }
+      candleSeries.setMarkers(markers);
+
       const addEma = (key, color) => {
         const s = chartInstance.addLineSeries({ color, lineWidth: 1.5, priceLineVisible: false });
-        s.setData(currentStock.candles.filter(c => c[key] != null).map(c => ({ time: c.time, value: c[key] })));
+        s.setData(candles.filter(c => c[key] != null).map(c => ({ time: c.time, value: c[key] })));
       };
       addEma("ema20", "#fbbf24");
       addEma("ema60", "#38bdf8");
