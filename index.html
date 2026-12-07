@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="zh-HK" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AlphaPulse 美股動能訊號戰情室</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+  <style>
+    body { background-color: #0b0f19; color: #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    .card { background: #131a2a; border: 1px solid #1e293b; border-radius: 12px; }
+    .badge-buy { background: rgba(16,185,129,0.16); color: #34d399; border: 1px solid rgba(16,185,129,0.4); }
+    .badge-bottom { background: rgba(59,130,246,0.16); color: #60a5fa; border: 1px solid rgba(59,130,246,0.4); }
+    .badge-watch { background: rgba(245,158,11,0.16); color: #fbbf24; border: 1px solid rgba(245,158,11,0.4); }
+    .badge-avoid { background: rgba(239,68,68,0.16); color: #f87171; border: 1px solid rgba(239,68,68,0.4); }
+  </style>
+</head>
+<body class="min-h-screen pb-12">
+  <!-- 頂部導覽列 -->
+  <header class="sticky top-0 z-30 bg-[#0b0f19]/95 backdrop-blur border-b border-slate-800 px-4 py-3">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 font-bold">AP</div>
+        <div>
+          <h1 class="text-lg font-bold tracking-tight text-white">AlphaPulse 美股動能戰情室</h1>
+          <div class="flex items-center gap-2 text-xs text-slate-400">
+            <span id="dataStatusBadge" class="inline-block w-2 h-2 rounded-full bg-amber-400"></span>
+            <span id="lastUpdated">正在載入 signals.json...</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 text-xs">
+        <div id="spyBanner" class="px-3 py-1.5 rounded-lg bg-slate-800/80 border border-slate-700 text-slate-300">
+          SPY: --
+        </div>
+        <button onclick="copyWatchlist()" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium transition">
+          複製買進清單 (TV)
+        </button>
+        <label class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer border border-slate-700">
+          手動匯入 JSON
+          <input type="file" accept=".json" class="hidden" onchange="handleManualUpload(event)" />
+        </label>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 pt-6 space-y-6">
+    <!-- 分頁切換 -->
+    <div class="flex gap-2 border-b border-slate-800 pb-3">
+      <button onclick="switchTab('radar')" id="tab-radar" class="px-4 py-2 rounded-lg text-sm font-medium bg-emerald-600 text-white">每日訊號雷達</button>
+      <button onclick="switchTab('sectors')" id="tab-sectors" class="px-4 py-2 rounded-lg text-sm font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">板塊輪動熱力圖</button>
+      <button onclick="switchTab('portfolio')" id="tab-portfolio" class="px-4 py-2 rounded-lg text-sm font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">模擬倉位 (<span id="posCount">0</span>)</button>
+    </div>
+
+    <!-- 頁籤 1：每日訊號雷達 -->
+    <section id="view-radar" class="space-y-4">
+      <!-- 篩選列 -->
+      <div class="card p-4 flex flex-wrap items-center gap-3">
+        <input id="searchInput" type="text" placeholder="搜尋代號或名稱 (例如 FTNT)..." oninput="renderTable()"
+          class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-white w-56 focus:outline-none focus:border-emerald-500" />
+
+        <select id="signalFilter" onchange="renderTable()" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-white">
+          <option value="all">全部燈號</option>
+          <option value="buy">🟢 買進 (趨勢突破)</option>
+          <option value="bottom">🔵 抄底觀察 (均線收復)</option>
+          <option value="watch">🟡 觀望 (整理中)</option>
+          <option value="avoid">🔴 避開 (弱勢空頭)</option>
+        </select>
+
+        <select id="sectorFilter" onchange="renderTable()" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-white">
+          <option value="all">全部板塊</option>
+        </select>
+
+        <label class="flex items-center gap-2 text-xs text-slate-300 ml-auto">
+          <span>最低 RS: <strong id="rsVal" class="text-emerald-400">0</strong></span>
+          <input id="rsFilter" type="range" min="0" max="90" step="5" value="0" oninput="document.getElementById('rsVal').innerText=this.value; renderTable();" class="accent-emerald-500" />
+        </label>
+
+        <label class="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
+          <input id="haOnlyFilter" type="checkbox" onchange="renderTable()" class="accent-emerald-500" />
+          只睇平均K線多頭
+        </label>
+      </div>
+
+      <!-- 訊號列表 -->
+      <div class="card overflow-x-auto">
+        <table class="w-full text-left text-sm">
+          <thead class="bg-slate-900/80 text-xs uppercase text-slate-400 border-b border-slate-800">
+            <tr>
+              <th class="px-4 py-3">標的 / 板塊</th>
+              <th class="px-4 py-3">訊號燈號</th>
+              <th class="px-4 py-3 text-right">收市價 / 漲跌</th>
+              <th class="px-4 py-3 text-center">RS 強度</th>
+              <th class="px-4 py-3 text-center">量比 / 平均K</th>
+              <th class="px-4 py-3 text-right">建議進場區間</th>
+              <th class="px-4 py-3 text-right">結構止損 / T1</th>
+              <th class="px-4 py-3 text-center">操作</th>
+            </tr>
+          </thead>
+          <tbody id="signalTableBody" class="divide-y divide-slate-800/70"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 頁籤 2：板塊輪動熱力圖 -->
+    <section id="view-sectors" class="hidden">
+      <div id="sectorGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+    </section>
+
+    <!-- 頁籤 3：模擬倉位 -->
+    <section id="view-portfolio" class="hidden space-y-4">
+      <div class="card p-4 flex flex-wrap justify-between items-center gap-4">
+        <div class="text-sm text-slate-300">模擬倉數據自動儲存在瀏覽器本機（LocalStorage），會跟每日最新收市價自動重算浮盈虧。</div>
+        <button onclick="clearPortfolio()" class="px-3 py-1.5 rounded-lg bg-red-500/20 text-red-400 border border-red-500/30 text-xs hover:bg-red-500/30">清空模擬倉</button>
+      </div>
+      <div class="card overflow-x-auto">
+        <table class="w-full text-left text-sm">
+          <thead class="bg-slate-900/80 text-xs uppercase text-slate-400 border-b border-slate-800">
+            <tr>
+              <th class="px-4 py-3">標的</th>
+              <th class="px-4 py-3">買入日期</th>
+              <th class="px-4 py-3 text-right">買入成本</th>
+              <th class="px-4 py-3 text-right">最新收市價</th>
+              <th class="px-4 py-3 text-right">止損參考</th>
+              <th class="px-4 py-3 text-right">帳面報酬率</th>
+              <th class="px-4 py-3 text-center">操作</th>
+            </tr>
+          </thead>
+          <tbody id="portfolioBody" class="divide-y divide-slate-800/70"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- 個股詳情與圖表 Modal -->
+  <div id="detailModal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="card w-full max-w-4xl max-h-[92vh] overflow-y-auto p-5 space-y-4">
+      <div class="flex items-start justify-between border-b border-slate-800 pb-3">
+        <div>
+          <div class="flex items-center gap-2">
+            <h2 id="modalTitle" class="text-xl font-bold text-white">--</h2>
+            <span id="modalBadge" class="px-2.5 py-0.5 rounded-full text-xs font-medium">--</span>
+          </div>
+          <p id="modalReason" class="text-xs text-slate-400 mt-1">--</p>
+        </div>
+        <button onclick="closeModal()" class="text-slate-400 hover:text-white text-xl px-2">&times;</button>
+      </div>
+
+      <!-- 圖表切換 -->
+      <div class="flex items-center justify-between">
+        <div class="flex gap-2 text-xs">
+          <button id="btnStdCandle" onclick="setChartMode('standard')" class="px-3 py-1 rounded bg-emerald-600 text-white">標準 K 線</button>
+          <button id="btnHaCandle" onclick="setChartMode('ha')" class="px-3 py-1 rounded bg-slate-800 text-slate-300">平均 K 線 (Heikin-Ashi)</button>
+        </div>
+        <div class="flex gap-3 text-xs text-slate-400">
+          <span class="text-amber-400">— EMA20</span>
+          <span class="text-sky-400">— EMA60</span>
+          <span class="text-pink-400">— EMA200</span>
+        </div>
+      </div>
+
+      <div id="chartContainer" class="w-full h-80 rounded-lg overflow-hidden border border-slate-800"></div>
+
+      <!-- 倉位風險計算機 -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+        <div class="bg-slate-900/70 rounded-lg p-4 border border-slate-800 space-y-2 text-sm">
+          <h3 class="font-semibold text-white">交易計劃摘要</h3>
+          <div class="flex justify-between"><span class="text-slate-400">建議進場區間</span><span id="planEntry" class="text-white font-mono">--</span></div>
+          <div class="flex justify-between"><span class="text-slate-400">ATR 結構止損位</span><span id="planStop" class="text-red-400 font-mono">--</span></div>
+          <div class="flex justify-between"><span class="text-slate-400">第一目標價 (2R)</span><span id="planTarget" class="text-emerald-400 font-mono">--</span></div>
+          <div class="flex justify-between"><span class="text-slate-400">止損距離</span><span id="planRiskPct" class="text-amber-300 font-mono">--</span></div>
+        </div>
+
+        <div class="bg-slate-900/70 rounded-lg p-4 border border-slate-800 space-y-3 text-sm">
+          <h3 class="font-semibold text-white">倉位計算機</h3>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="text-xs text-slate-400">總資金 (USD)</label>
+              <input id="calcCapital" type="number" value="50000" oninput="recalcPosition()" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-white font-mono" />
+            </div>
+            <div>
+              <label class="text-xs text-slate-400">單筆風險 (%)</label>
+              <input id="calcRisk" type="number" step="0.25" value="1" oninput="recalcPosition()" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-white font-mono" />
+            </div>
+          </div>
+          <div class="flex justify-between text-xs pt-1 border-t border-slate-800">
+            <span class="text-slate-400">建議股數：<strong id="calcShares" class="text-emerald-400 text-sm">--</strong> 股</span>
+            <span class="text-slate-400">買入金額：<strong id="calcAmount" class="text-white text-sm">--</strong></span>
+          </div>
+          <button onclick="addCurrentToPortfolio()" class="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs transition">
+            加入模擬倉位追蹤
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let appData = { updated_at: "", market_date: "", benchmark: null, sectors: [], stocks: [] };
+    let currentStock = null;
+    let chartInstance = null;
+    let chartMode = "standard";
+
+    const SIGNAL_MAP = {
+      buy: { text: "🟢 買進", cls: "badge-buy" },
+      bottom: { text: "🔵 抄底觀察", cls: "badge-bottom" },
+      watch: { text: "🟡 觀望", cls: "badge-watch" },
+      avoid: { text: "🔴 避開", cls: "badge-avoid" }
+    };
+
+    async function loadSignals() {
+      try {
+        const res = await fetch(`./signals.json?t=${Date.now()}`, { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = await res.json();
+        initApp(json, true);
+      } catch (err) {
+        console.warn("無法自動讀取 signals.json，請確認 GitHub Actions 已執行：", err);
+        document.getElementById("dataStatusBadge").className = "inline-block w-2 h-2 rounded-full bg-amber-400";
+        document.getElementById("lastUpdated").innerText = "尚未偵測到 signals.json（請先手動執行一次 GitHub Action 或匯入檔案）";
+      }
+    }
+
+    function handleManualUpload(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        try {
+          initApp(JSON.parse(ev.target.result), false);
+        } catch { alert("JSON 格式錯誤，請確認是否為 update_signals.py 產生之檔案。"); }
+      };
+      reader.readAsText(file);
+    }
+
+    function initApp(data, isCloud) {
+      appData = data;
+      document.getElementById("dataStatusBadge").className = isCloud
+        ? "inline-block w-2 h-2 rounded-full bg-emerald-400"
+        : "inline-block w-2 h-2 rounded-full bg-sky-400";
+      document.getElementById("lastUpdated").innerText =
+        `${isCloud ? "雲端自動同步" : "手動匯入"} | 盤後日期：${data.market_date} | 更新：${data.updated_at}`;
+
+      if (data.benchmark) {
+        const b = data.benchmark;
+        const c = b.chg1d >= 0 ? "text-emerald-400" : "text-red-400";
+        document.getElementById("spyBanner").innerHTML =
+          `SPY <strong class="text-white">${b.price.toFixed(2)}</strong> <span class="${c}">(${b.chg1d >= 0 ? "+" : ""}${b.chg1d.toFixed(2)}%)</span>`;
+      }
+
+      // 填充板塊選單
+      const secSelect = document.getElementById("sectorFilter");
+      const uniqueSectors = [...new Set(data.stocks.map(s => s.sector))];
+      secSelect.innerHTML = `<option value="all">全部板塊</option>` +
+        uniqueSectors.map(s => `<option value="${s}">${s}</option>`).join("");
+
+      renderTable();
+      renderSectors();
+      renderPortfolio();
+    }
+
+    function renderTable() {
+      const q = document.getElementById("searchInput").value.trim().toLowerCase();
+      const sig = document.getElementById("signalFilter").value;
+      const sec = document.getElementById("sectorFilter").value;
+      const minRs = Number(document.getElementById("rsFilter").value);
+      const haOnly = document.getElementById("haOnlyFilter").checked;
+
+      const filtered = (appData.stocks || []).filter(s => {
+        if (q && !s.symbol.toLowerCase().includes(q) && !s.name.toLowerCase().includes(q)) return false;
+        if (sig !== "all" && s.signal !== sig) return false;
+        if (sec !== "all" && s.sector !== sec) return false;
+        if (s.rs < minRs) return false;
+        if (haOnly && !s.haBullish) return false;
+        return true;
+      });
+
+      const tbody = document.getElementById("signalTableBody");
+      if (!filtered.length) {
+        tbody.innerHTML = `<tr><td colspan="8" class="px-4 py-8 text-center text-slate-500">暫無符合篩選條件的標的</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(s => {
+        const meta = SIGNAL_MAP[s.signal] || SIGNAL_MAP.watch;
+        const chgCls = s.chg1d >= 0 ? "text-emerald-400" : "text-red-400";
+        const rsCls = s.rs >= 80 ? "text-emerald-400 font-bold" : s.rs >= 60 ? "text-amber-300" : "text-slate-400";
+        return `
+          <tr class="hover:bg-slate-800/50 transition cursor-pointer" onclick="openDetail('${s.symbol}')">
+            <td class="px-4 py-3">
+              <div class="font-bold text-white">${s.symbol} <span class="text-xs font-normal text-slate-400">${s.name}</span></div>
+              <div class="text-xs text-slate-500">${s.sector}</div>
+            </td>
+            <td class="px-4 py-3"><span class="px-2.5 py-1 rounded-full text-xs font-medium ${meta.cls}">${meta.text}</span></td>
+            <td class="px-4 py-3 text-right font-mono">
+              <div class="text-white">$${s.price.toFixed(2)}</div>
+              <div class="text-xs ${chgCls}">${s.chg1d >= 0 ? "+" : ""}${s.chg1d.toFixed(2)}%</div>
+            </td>
+            <td class="px-4 py-3 text-center font-mono ${rsCls}">${s.rs}</td>
+            <td class="px-4 py-3 text-center text-xs">
+              <span class="font-mono ${s.volRatio >= 1.5 ? "text-amber-300 font-semibold" : "text-slate-400"}">${s.volRatio.toFixed(1)}x</span>
+              <span class="ml-1.5 px-1.5 py-0.5 rounded ${s.haBullish ? "bg-emerald-500/20 text-emerald-400" : "bg-slate-800 text-slate-500"}">
+                ${s.haBullish ? "HA多" : "HA弱"}
+              </span>
+            </td>
+            <td class="px-4 py-3 text-right font-mono text-xs text-slate-300">$${s.entryLow.toFixed(2)} - $${s.entryHigh.toFixed(2)}</td>
+            <td class="px-4 py-3 text-right font-mono text-xs">
+              <div class="text-red-400">止損 $${s.stopLoss.toFixed(2)}</div>
+              <div class="text-emerald-400">T1 $${s.target1.toFixed(2)}</div>
+            </td>
+            <td class="px-4 py-3 text-center">
+              <button class="px-2.5 py-1 rounded bg-slate-800 hover:bg-emerald-600 text-xs text-white transition">圖表</button>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function renderSectors() {
+      const grid = document.getElementById("sectorGrid");
+      grid.innerHTML = (appData.sectors || []).map(sec => {
+        const c5 = sec.chg5d >= 0 ? "text-emerald-400" : "text-red-400";
+        const c20 = sec.chg20d >= 0 ? "text-emerald-400" : "text-red-400";
+        const barColor = sec.rs >= 70 ? "bg-emerald-500" : sec.rs >= 45 ? "bg-amber-400" : "bg-red-500";
+        return `
+          <div onclick="filterBySector('${sec.name}')" class="card p-4 hover:border-emerald-500/50 cursor-pointer transition space-y-3">
+            <div class="flex justify-between items-center">
+              <div>
+                <span class="text-white font-bold">${sec.name}</span>
+                <span class="text-xs text-slate-400 ml-1.5 font-mono">${sec.etf}</span>
+              </div>
+              <span class="text-sm font-mono font-bold text-white">RS ${sec.rs}</span>
+            </div>
+            <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+              <div class="${barColor} h-full" style="width:${sec.rs}%"></div>
+            </div>
+            <div class="flex justify-between text-xs font-mono">
+              <span class="text-slate-400">5日: <strong class="${c5}">${sec.chg5d >= 0 ? "+" : ""}${sec.chg5d.toFixed(2)}%</strong></span>
+              <span class="text-slate-400">20日: <strong class="${c20}">${sec.chg20d >= 0 ? "+" : ""}${sec.chg20d.toFixed(2)}%</strong></span>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function filterBySector(name) {
+      document.getElementById("sectorFilter").value = name;
+      switchTab("radar");
+      renderTable();
+    }
+
+    function openDetail(symbol) {
+      currentStock = appData.stocks.find(s => s.symbol === symbol);
+      if (!currentStock) return;
+      const meta = SIGNAL_MAP[currentStock.signal] || SIGNAL_MAP.watch;
+      document.getElementById("modalTitle").innerText = `${currentStock.symbol} · ${currentStock.name} ($${currentStock.price.toFixed(2)})`;
+      document.getElementById("modalBadge").className = `px-2.5 py-0.5 rounded-full text-xs font-medium ${meta.cls}`;
+      document.getElementById("modalBadge").innerText = meta.text;
+      document.getElementById("modalReason").innerText = currentStock.reason;
+
+      document.getElementById("planEntry").innerText = `$${currentStock.entryLow.toFixed(2)} - $${currentStock.entryHigh.toFixed(2)}`;
+      document.getElementById("planStop").innerText = `$${currentStock.stopLoss.toFixed(2)}`;
+      document.getElementById("planTarget").innerText = `$${currentStock.target1.toFixed(2)}`;
+      const riskPct = ((currentStock.price - currentStock.stopLoss) / currentStock.price * 100);
+      document.getElementById("planRiskPct").innerText = `-${riskPct.toFixed(2)}%`;
+
+      document.getElementById("detailModal").classList.remove("hidden");
+      recalcPosition();
+      setTimeout(() => drawChart(), 50);
+    }
+
+    function closeModal() {
+      document.getElementById("detailModal").classList.add("hidden");
+    }
+
+    function setChartMode(mode) {
+      chartMode = mode;
+      document.getElementById("btnStdCandle").className = mode === "standard" ? "px-3 py-1 rounded bg-emerald-600 text-white" : "px-3 py-1 rounded bg-slate-800 text-slate-300";
+      document.getElementById("btnHaCandle").className = mode === "ha" ? "px-3 py-1 rounded bg-emerald-600 text-white" : "px-3 py-1 rounded bg-slate-800 text-slate-300";
+      drawChart();
+    }
+
+    function toHeikinAshi(candles) {
+      const ha = [];
+      for (let i = 0; i < candles.length; i++) {
+        const c = candles[i];
+        const haClose = (c.open + c.high + c.low + c.close) / 4;
+        const haOpen = i === 0 ? (c.open + c.close) / 2 : (ha[i - 1].open + ha[i - 1].close) / 2;
+        ha.push({
+          time: c.time,
+          open: haOpen,
+          high: Math.max(c.high, haOpen, haClose),
+          low: Math.min(c.low, haOpen, haClose),
+          close: haClose
+        });
+      }
+      return ha;
+    }
+
+    function drawChart() {
+      const container = document.getElementById("chartContainer");
+      container.innerHTML = "";
+      if (!currentStock || !currentStock.candles || !currentStock.candles.length) return;
+
+      chartInstance = LightweightCharts.createChart(container, {
+        layout: { background: { color: "#0d1321" }, textColor: "#94a3b8" },
+        grid: { vertLines: { color: "#1e293b" }, horzLines: { color: "#1e293b" } },
+        width: container.clientWidth,
+        height: 320,
+        timeScale: { borderColor: "#1e293b" }
+      });
+
+      const candleSeries = chartInstance.addCandlestickSeries({
+        upColor: "#10b981", downColor: "#ef4444", borderVisible: false, wickUpColor: "#10b981", wickDownColor: "#ef4444"
+      });
+
+      const data = chartMode === "ha" ? toHeikinAshi(currentStock.candles) : currentStock.candles;
+      candleSeries.setData(data);
+
+      const addEma = (key, color) => {
+        const s = chartInstance.addLineSeries({ color, lineWidth: 1.5, priceLineVisible: false });
+        s.setData(currentStock.candles.filter(c => c[key] != null).map(c => ({ time: c.time, value: c[key] })));
+      };
+      addEma("ema20", "#fbbf24");
+      addEma("ema60", "#38bdf8");
+      addEma("ema200", "#f472b6");
+
+      candleSeries.createPriceLine({ price: currentStock.stopLoss, color: "#ef4444", lineWidth: 1, lineStyle: 2, title: "止損" });
+      candleSeries.createPriceLine({ price: currentStock.target1, color: "#10b981", lineWidth: 1, lineStyle: 2, title: "T1" });
+      chartInstance.timeScale().fitContent();
+    }
+
+    function recalcPosition() {
+      if (!currentStock) return;
+      const cap = Number(document.getElementById("calcCapital").value) || 0;
+      const riskPct = Number(document.getElementById("calcRisk").value) || 0;
+      const riskPerShare = Math.max(currentStock.price - currentStock.stopLoss, 0.01);
+      const shares = Math.floor((cap * (riskPct / 100)) / riskPerShare);
+      document.getElementById("calcShares").innerText = shares;
+      document.getElementById("calcAmount").innerText = `$${(shares * currentStock.price).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
+    }
+
+    function getPortfolio() {
+      return JSON.parse(localStorage.getItem("alphapulse_portfolio") || "[]");
+    }
+
+    function savePortfolio(list) {
+      localStorage.setItem("alphapulse_portfolio", JSON.stringify(list));
+      renderPortfolio();
+    }
+
+    function addCurrentToPortfolio() {
+      if (!currentStock) return;
+      const list = getPortfolio();
+      if (list.some(p => p.symbol === currentStock.symbol)) {
+        alert(`${currentStock.symbol} 已經在模擬倉入面。`);
+        return;
+      }
+      list.push({
+        symbol: currentStock.symbol,
+        name: currentStock.name,
+        buyDate: appData.market_date || new Date().toISOString().slice(0, 10),
+        cost: currentStock.price,
+        stopLoss: currentStock.stopLoss
+      });
+      savePortfolio(list);
+      closeModal();
+      switchTab("portfolio");
+    }
+
+    function removePosition(symbol) {
+      savePortfolio(getPortfolio().filter(p => p.symbol !== symbol));
+    }
+
+    function clearPortfolio() {
+      if (confirm("確定清空所有模擬倉紀錄？")) savePortfolio([]);
+    }
+
+    function renderPortfolio() {
+      const list = getPortfolio();
+      document.getElementById("posCount").innerText = list.length;
+      const tbody = document.getElementById("portfolioBody");
+      if (!list.length) {
+        tbody.innerHTML = `<tr><td colspan="7" class="px-4 py-8 text-center text-slate-500">暫未有模擬持倉，可於訊號雷達點擊個股加入追蹤。</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = list.map(p => {
+        const live = (appData.stocks || []).find(s => s.symbol === p.symbol);
+        const curPrice = live ? live.price : p.cost;
+        const pnl = ((curPrice - p.cost) / p.cost) * 100;
+        const pnlCls = pnl >= 0 ? "text-emerald-400" : "text-red-400";
+        return `
+          <tr>
+            <td class="px-4 py-3 font-bold text-white">${p.symbol} <span class="text-xs font-normal text-slate-400">${p.name}</span></td>
+            <td class="px-4 py-3 text-slate-400 text-xs">${p.buyDate}</td>
+            <td class="px-4 py-3 text-right font-mono">$${p.cost.toFixed(2)}</td>
+            <td class="px-4 py-3 text-right font-mono text-white">$${curPrice.toFixed(2)}</td>
+            <td class="px-4 py-3 text-right font-mono text-red-400">$${p.stopLoss.toFixed(2)}</td>
+            <td class="px-4 py-3 text-right font-mono font-bold ${pnlCls}">${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}%</td>
+            <td class="px-4 py-3 text-center">
+              <button onclick="removePosition('${p.symbol}')" class="text-xs px-2.5 py-1 rounded bg-slate-800 hover:bg-red-600 text-slate-300 hover:text-white">平倉</button>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function copyWatchlist() {
+      const buys = (appData.stocks || []).filter(s => s.signal === "buy" || s.signal === "bottom").map(s => s.symbol);
+      if (!buys.length) return alert("今日暫無買進或抄底觀察標的。");
+      navigator.clipboard.writeText(buys.join(","));
+      alert(`已複製 ${buys.length} 檔標的到剪貼簿，可直接貼入 TradingView 觀察清單：\n${buys.join(",")}`);
+    }
+
+    function switchTab(tab) {
+      ["radar", "sectors", "portfolio"].forEach(t => {
+        document.getElementById(`view-${t}`).classList.toggle("hidden", t !== tab);
+        document.getElementById(`tab-${t}`).className = t === tab
+          ? "px-4 py-2 rounded-lg text-sm font-medium bg-emerald-600 text-white"
+          : "px-4 py-2 rounded-lg text-sm font-medium bg-slate-800 text-slate-300 hover:bg-slate-700";
+      });
+    }
+
+    loadSignals();
+  </script>
+</body>
+</html>
