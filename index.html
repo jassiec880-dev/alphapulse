@@ -56,7 +56,7 @@
       <button onclick="switchTab('portfolio')" id="tab-portfolio" class="px-4 py-2 rounded-lg text-sm font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">模擬倉位 (<span id="posCount">0</span>)</button>
     </div>
 
-    <!-- 頁籤 1：每日訊號雷達 -->
+    <!-- 頁籤 1：每日訊號雷達（僅顯示買進與抄底觀察） -->
     <section id="view-radar" class="space-y-4">
       <!-- 篩選列 -->
       <div class="card p-4 flex flex-wrap items-center gap-3">
@@ -64,11 +64,9 @@
           class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-white w-56 focus:outline-none focus:border-emerald-500" />
 
         <select id="signalFilter" onchange="renderTable()" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-white">
-          <option value="all">全部燈號</option>
+          <option value="all">全部可操作 (買進＋抄底)</option>
           <option value="buy">🟢 買進 (趨勢突破)</option>
           <option value="bottom">🔵 抄底觀察 (均線收復)</option>
-          <option value="watch">🟡 觀望 (整理中)</option>
-          <option value="avoid">🔴 避開 (弱勢空頭)</option>
         </select>
 
         <select id="sectorFilter" onchange="renderTable()" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-white">
@@ -268,8 +266,20 @@
           `SPY <strong class="text-white">${b.price.toFixed(2)}</strong> <span class="${c}">(${b.chg1d >= 0 ? "+" : ""}${b.chg1d.toFixed(2)}%)</span>`;
       }
 
+      // 統計買進與抄底觀察數量
+      const actionable = (data.stocks || []).filter(s => s.signal === "buy" || s.signal === "bottom");
+      const buyCount = actionable.filter(s => s.signal === "buy").length;
+      const bottomCount = actionable.filter(s => s.signal === "bottom").length;
+
+      const sigSelect = document.getElementById("signalFilter");
+      sigSelect.innerHTML = `
+        <option value="all">全部可操作 (${actionable.length})</option>
+        <option value="buy">🟢 買進 (${buyCount})</option>
+        <option value="bottom">🔵 抄底觀察 (${bottomCount})</option>
+      `;
+
       const secSelect = document.getElementById("sectorFilter");
-      const uniqueSectors = [...new Set(data.stocks.map(s => s.sector))];
+      const uniqueSectors = [...new Set(actionable.map(s => s.sector))];
       secSelect.innerHTML = `<option value="all">全部板塊</option>` +
         uniqueSectors.map(s => `<option value="${s}">${s}</option>`).join("");
 
@@ -287,6 +297,8 @@
       const isIntraday = appData.session_mode === "intraday";
 
       const filtered = (appData.stocks || []).filter(s => {
+        // 隱藏「觀望」與「避開」，只保留「買進」與「抄底觀察」
+        if (s.signal !== "buy" && s.signal !== "bottom") return false;
         if (q && !s.symbol.toLowerCase().includes(q) && !s.name.toLowerCase().includes(q)) return false;
         if (sig !== "all" && s.signal !== sig) return false;
         if (sec !== "all" && s.sector !== sec) return false;
@@ -297,7 +309,7 @@
 
       const tbody = document.getElementById("signalTableBody");
       if (!filtered.length) {
-        tbody.innerHTML = `<tr><td colspan="8" class="px-4 py-8 text-center text-slate-500">暫無符合篩選條件的標的</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8" class="px-4 py-8 text-center text-slate-500">暫無符合篩選條件的買進或抄底標的</td></tr>`;
         return;
       }
 
@@ -365,7 +377,9 @@
     }
 
     function filterBySector(name) {
-      document.getElementById("sectorFilter").value = name;
+      const secSelect = document.getElementById("sectorFilter");
+      const hasOption = [...secSelect.options].some(o => o.value === name);
+      secSelect.value = hasOption ? name : "all";
       switchTab("radar");
       renderTable();
     }
