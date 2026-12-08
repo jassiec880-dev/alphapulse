@@ -163,12 +163,13 @@ def calc_atr(df, period=14):
 
 
 def is_ha_bullish(df):
+    """只要最新一日（當日）平均 K 線收陽即判定為 HA 多頭"""
     ha_close = (df["Open"] + df["High"] + df["Low"] + df["Close"]) / 4
     ha_open = np.zeros(len(df))
     ha_open[0] = (df["Open"].iloc[0] + df["Close"].iloc[0]) / 2
     for i in range(1, len(df)):
         ha_open[i] = (ha_open[i - 1] + ha_close.iloc[i - 1]) / 2
-    return bool(ha_close.iloc[-1] > ha_open[-1] and ha_close.iloc[-2] > ha_open[-2])
+    return bool(ha_close.iloc[-1] > ha_open[-1])
 
 
 def download_in_batches(symbols, batch_size=120):
@@ -243,11 +244,9 @@ def analyze_30d_breakout_and_pullback(df):
     if n < 62:
         return False, None
 
-    # 檢查今日是否破 30 日新高
     prev_30d_high = float(np.max(highs[-31:-1]))
     is_breakout_today = bool(highs[-1] > prev_30d_high and closes[-1] >= prev_30d_high * 0.995)
 
-    # 檢查過去 1~29 個交易日內是否曾破過當時嘅 30 日新高
     days_since_breakout = None
     for k in range(1, 30):
         idx = n - 1 - k
