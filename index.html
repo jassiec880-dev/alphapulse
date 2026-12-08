@@ -56,7 +56,7 @@
       <button onclick="switchTab('portfolio')" id="tab-portfolio" class="px-4 py-2 rounded-lg text-sm font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">模擬倉位 (<span id="posCount">0</span>)</button>
     </div>
 
-    <!-- 頁籤 1：每日訊號雷達（僅顯示買進與抄底觀察） -->
+    <!-- 頁籤 1：每日訊號雷達（僅顯示買進與回踩低吸） -->
     <section id="view-radar" class="space-y-4">
       <!-- 篩選列 -->
       <div class="card p-4 flex flex-wrap items-center gap-3">
@@ -64,9 +64,9 @@
           class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-white w-56 focus:outline-none focus:border-emerald-500" />
 
         <select id="signalFilter" onchange="renderTable()" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-white">
-          <option value="all">全部可操作 (買進＋抄底)</option>
-          <option value="buy">🟢 買進 (趨勢突破)</option>
-          <option value="bottom">🔵 抄底觀察 (均線收復)</option>
+          <option value="all">全部可操作 (買進＋回踩)</option>
+          <option value="buy">🟢 買進 (破30日新高)</option>
+          <option value="bottom">🔵 回踩低吸 (10/20EMA)</option>
         </select>
 
         <select id="sectorFilter" onchange="renderTable()" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-white">
@@ -74,8 +74,8 @@
         </select>
 
         <label class="flex items-center gap-2 text-xs text-slate-300 ml-auto">
-          <span>最低 RS: <strong id="rsVal" class="text-emerald-400">0</strong></span>
-          <input id="rsFilter" type="range" min="0" max="90" step="5" value="0" oninput="document.getElementById('rsVal').innerText=this.value; renderTable();" class="accent-emerald-500" />
+          <span>最低 RS: <strong id="rsVal" class="text-emerald-400">75</strong></span>
+          <input id="rsFilter" type="range" min="75" max="95" step="5" value="75" oninput="document.getElementById('rsVal').innerText=this.value; renderTable();" class="accent-emerald-500" />
         </label>
 
         <label class="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
@@ -154,12 +154,13 @@
           <button id="btnStdCandle" onclick="setChartMode('standard')" class="px-3 py-1 rounded bg-emerald-600 text-white">標準 K 線</button>
           <button id="btnHaCandle" onclick="setChartMode('ha')" class="px-3 py-1 rounded bg-slate-800 text-slate-300">平均 K 線 (Heikin-Ashi)</button>
         </div>
-        <div class="flex gap-3 text-xs text-slate-400">
+        <div class="flex gap-3 text-xs text-slate-400 flex-wrap">
+          <span class="text-purple-400">— EMA10</span>
           <span class="text-amber-400">— EMA20</span>
           <span class="text-sky-400">— EMA60</span>
           <span class="text-pink-400">— EMA200</span>
-          <span class="text-emerald-400">▲ 買入</span>
-          <span class="text-blue-400">▲ 抄底</span>
+          <span class="text-emerald-400">▲ 突破買入</span>
+          <span class="text-blue-400">▲ 回踩低吸</span>
         </div>
       </div>
 
@@ -207,7 +208,7 @@
 
     const SIGNAL_MAP = {
       buy: { text: "🟢 買進", cls: "badge-buy" },
-      bottom: { text: "🔵 抄底觀察", cls: "badge-bottom" },
+      bottom: { text: "🔵 回踩低吸", cls: "badge-bottom" },
       watch: { text: "🟡 觀望", cls: "badge-watch" },
       avoid: { text: "🔴 避開", cls: "badge-avoid" }
     };
@@ -266,7 +267,6 @@
           `SPY <strong class="text-white">${b.price.toFixed(2)}</strong> <span class="${c}">(${b.chg1d >= 0 ? "+" : ""}${b.chg1d.toFixed(2)}%)</span>`;
       }
 
-      // 統計買進與抄底觀察數量
       const actionable = (data.stocks || []).filter(s => s.signal === "buy" || s.signal === "bottom");
       const buyCount = actionable.filter(s => s.signal === "buy").length;
       const bottomCount = actionable.filter(s => s.signal === "bottom").length;
@@ -274,8 +274,8 @@
       const sigSelect = document.getElementById("signalFilter");
       sigSelect.innerHTML = `
         <option value="all">全部可操作 (${actionable.length})</option>
-        <option value="buy">🟢 買進 (${buyCount})</option>
-        <option value="bottom">🔵 抄底觀察 (${bottomCount})</option>
+        <option value="buy">🟢 買進 · 破30日新高 (${buyCount})</option>
+        <option value="bottom">🔵 回踩低吸 · 10/20EMA (${bottomCount})</option>
       `;
 
       const secSelect = document.getElementById("sectorFilter");
@@ -297,7 +297,6 @@
       const isIntraday = appData.session_mode === "intraday";
 
       const filtered = (appData.stocks || []).filter(s => {
-        // 隱藏「觀望」與「避開」，只保留「買進」與「抄底觀察」
         if (s.signal !== "buy" && s.signal !== "bottom") return false;
         if (q && !s.symbol.toLowerCase().includes(q) && !s.name.toLowerCase().includes(q)) return false;
         if (sig !== "all" && s.signal !== sig) return false;
@@ -309,14 +308,14 @@
 
       const tbody = document.getElementById("signalTableBody");
       if (!filtered.length) {
-        tbody.innerHTML = `<tr><td colspan="8" class="px-4 py-8 text-center text-slate-500">暫無符合篩選條件的買進或抄底標的</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8" class="px-4 py-8 text-center text-slate-500">暫無符合條件的破30日新高或回踩低吸標的</td></tr>`;
         return;
       }
 
       tbody.innerHTML = filtered.map(s => {
         const meta = SIGNAL_MAP[s.signal] || SIGNAL_MAP.watch;
         const chgCls = s.chg1d >= 0 ? "text-emerald-400" : "text-red-400";
-        const rsCls = s.rs >= 80 ? "text-emerald-400 font-bold" : s.rs >= 60 ? "text-amber-300" : "text-slate-400";
+        const rsCls = s.rs >= 85 ? "text-emerald-400 font-bold" : s.rs >= 75 ? "text-amber-300" : "text-slate-400";
         const estTag = isIntraday ? `<span class="text-[10px] text-amber-400 ml-0.5">估</span>` : "";
         return `
           <tr class="hover:bg-slate-800/50 transition cursor-pointer" onclick="openDetail('${s.symbol}')">
@@ -452,68 +451,58 @@
       const data = chartMode === "ha" ? toHeikinAshi(currentStock.candles) : currentStock.candles;
       candleSeries.setData(data);
 
-      // 計算並標記 K 線圖上的買入／抄底訊號箭嘴
+      // 標記 30 日新高突破（綠箭嘴）及破頂後回踩 EMA10/20（藍箭嘴）
       const candles = currentStock.candles;
-      const isBuyBar = (c) =>
-        c.ema20 != null && c.ema60 != null && c.ema200 != null &&
-        c.close > c.ema20 && c.ema20 > c.ema60 && c.close > c.ema200 &&
-        ((c.close - c.ema20) / c.ema20 <= 0.18);
+      const isBreakoutAt = (idx) => {
+        if (idx < 30) return false;
+        let prev30High = -Infinity;
+        for (let j = idx - 30; j < idx; j++) {
+          if (candles[j].high > prev30High) prev30High = candles[j].high;
+        }
+        return candles[idx].high > prev30High && candles[idx].close >= prev30High * 0.995;
+      };
 
       const markers = [];
-      for (let i = 1; i < candles.length; i++) {
+      let lastBoIdx = -999;
+      for (let i = 30; i < candles.length; i++) {
         const c = candles[i];
-        const prev = candles[i - 1];
-        if (isBuyBar(c) && !isBuyBar(prev)) {
-          markers.push({
-            time: c.time,
-            position: "belowBar",
-            color: "#10b981",
-            shape: "arrowUp",
-            text: "買入"
-          });
-        } else if (
-          !isBuyBar(c) && c.ema20 != null && prev.ema20 != null &&
-          c.close > c.ema20 && prev.close <= prev.ema20 &&
-          (c.ema60 == null || c.ema20 <= c.ema60 || (c.ema200 != null && c.close > c.ema200 * 0.98))
-        ) {
-          markers.push({
-            time: c.time,
-            position: "belowBar",
-            color: "#3b82f6",
-            shape: "arrowUp",
-            text: "抄底"
-          });
+        const bo = isBreakoutAt(i);
+        if (bo) {
+          lastBoIdx = i;
+          if (c.ema20 != null && c.ema60 != null && c.close > c.ema20 && c.ema20 > c.ema60) {
+            markers.push({
+              time: c.time,
+              position: "belowBar",
+              color: "#10b981",
+              shape: "arrowUp",
+              text: "突破"
+            });
+          }
+        } else if (i - lastBoIdx >= 1 && i - lastBoIdx < 30 && c.ema10 != null && c.ema20 != null) {
+          const near10 = Math.abs(c.close - c.ema10) / c.ema10 <= 0.025;
+          const near20 = Math.abs(c.close - c.ema20) / c.ema20 <= 0.025;
+          const between = c.close >= c.ema20 * 0.975 && c.close <= c.ema10 * 1.02;
+          if ((near10 || near20 || between) && c.close >= c.ema20 * 0.975 && c.ema10 > c.ema20) {
+            markers.push({
+              time: c.time,
+              position: "belowBar",
+              color: "#3b82f6",
+              shape: "arrowUp",
+              text: "回踩"
+            });
+          }
         }
-      }
-
-      const last = candles[candles.length - 1];
-      const hasLastMarker = markers.some(m => m.time === last.time);
-      if (currentStock.signal === "buy" && !markers.some(m => m.text === "買入") && !hasLastMarker) {
-        markers.push({
-          time: last.time,
-          position: "belowBar",
-          color: "#10b981",
-          shape: "arrowUp",
-          text: "買進中"
-        });
-      } else if (currentStock.signal === "bottom" && !hasLastMarker) {
-        markers.push({
-          time: last.time,
-          position: "belowBar",
-          color: "#3b82f6",
-          shape: "arrowUp",
-          text: "抄底"
-        });
       }
       candleSeries.setMarkers(markers);
 
-      const addEma = (key, color) => {
-        const s = chartInstance.addLineSeries({ color, lineWidth: 1.5, priceLineVisible: false });
+      const addEma = (key, color, width = 1.5) => {
+        const s = chartInstance.addLineSeries({ color, lineWidth: width, priceLineVisible: false });
         s.setData(candles.filter(c => c[key] != null).map(c => ({ time: c.time, value: c[key] })));
       };
-      addEma("ema20", "#fbbf24");
-      addEma("ema60", "#38bdf8");
-      addEma("ema200", "#f472b6");
+      addEma("ema10", "#c084fc", 1.2);
+      addEma("ema20", "#fbbf24", 1.5);
+      addEma("ema60", "#38bdf8", 1.5);
+      addEma("ema200", "#f472b6", 1.5);
 
       candleSeries.createPriceLine({ price: currentStock.stopLoss, color: "#ef4444", lineWidth: 1, lineStyle: 2, title: "止損" });
       candleSeries.createPriceLine({ price: currentStock.target1, color: "#10b981", lineWidth: 1, lineStyle: 2, title: "T1" });
@@ -597,7 +586,7 @@
 
     function copyWatchlist() {
       const buys = (appData.stocks || []).filter(s => s.signal === "buy" || s.signal === "bottom").map(s => s.symbol);
-      if (!buys.length) return alert("今日暫無買進或抄底觀察標的。");
+      if (!buys.length) return alert("今日暫無買進或回踩低吸標的。");
       navigator.clipboard.writeText(buys.join(","));
       alert(`已複製 ${buys.length} 檔標的到剪貼簿，可直接貼入 TradingView 觀察清單：\n${buys.join(",")}`);
     }
