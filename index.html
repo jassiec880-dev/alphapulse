@@ -15,7 +15,7 @@
     .badge-avoid { background: rgba(239,68,68,0.16); color: #f87171; border: 1px solid rgba(239,68,68,0.4); }
   </style>
 </head>
-<body class="min-h-screen pb-12">
+<body class="min-h-screen pb-14">
   <!-- 頂部導覽列 -->
   <header class="sticky top-0 z-30 bg-[#0b0f19]/95 backdrop-blur border-b border-slate-800 px-4 py-3">
     <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
@@ -48,7 +48,7 @@
     </div>
   </header>
 
-  <main class="max-w-7xl mx-auto px-4 pt-6 space-y-6">
+  <main class="max-w-7xl mx-auto px-4 pt-5 space-y-5">
     <!-- 分頁切換 -->
     <div class="flex gap-2 border-b border-slate-800 pb-3">
       <button onclick="switchTab('radar')" id="tab-radar" class="px-4 py-2 rounded-lg text-sm font-medium bg-emerald-600 text-white">每日訊號雷達</button>
@@ -56,52 +56,55 @@
       <button onclick="switchTab('portfolio')" id="tab-portfolio" class="px-4 py-2 rounded-lg text-sm font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">模擬倉位 (<span id="posCount">0</span>)</button>
     </div>
 
-    <!-- 頁籤 1：每日訊號雷達（僅顯示買進與回踩低吸） -->
+    <!-- 頁籤 1：每日訊號雷達（每隻股卡片下方直接附帶走勢圖） -->
     <section id="view-radar" class="space-y-4">
-      <!-- 篩選列 -->
-      <div class="card p-4 flex flex-wrap items-center gap-3">
-        <input id="searchInput" type="text" placeholder="搜尋代號或名稱 (例如 FTNT)..." oninput="renderTable()"
-          class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-white w-56 focus:outline-none focus:border-emerald-500" />
+      <!-- 吸頂篩選列 -->
+      <div class="sticky top-[61px] z-20 card p-3.5 shadow-lg shadow-black/40 flex flex-wrap items-center gap-3">
+        <input id="searchInput" type="text" placeholder="搜尋代號或名稱 (例如 FTNT)..." oninput="renderFeed()"
+          class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-white w-52 focus:outline-none focus:border-emerald-500" />
 
-        <select id="signalFilter" onchange="renderTable()" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-white">
+        <select id="signalFilter" onchange="renderFeed()" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-white">
           <option value="all">全部可操作 (買進＋回踩)</option>
           <option value="buy">🟢 買進 (破30日新高)</option>
           <option value="bottom">🔵 回踩低吸 (10/20EMA)</option>
         </select>
 
-        <select id="sectorFilter" onchange="renderTable()" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-white">
+        <select id="sectorFilter" onchange="renderFeed()" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-white">
           <option value="all">全部板塊</option>
         </select>
 
-        <label class="flex items-center gap-2 text-xs text-slate-300 ml-auto">
+        <label class="flex items-center gap-2 text-xs text-slate-300">
           <span>最低 RS: <strong id="rsVal" class="text-emerald-400">75</strong></span>
-          <input id="rsFilter" type="range" min="75" max="95" step="5" value="75" oninput="document.getElementById('rsVal').innerText=this.value; renderTable();" class="accent-emerald-500" />
+          <input id="rsFilter" type="range" min="75" max="95" step="5" value="75" oninput="document.getElementById('rsVal').innerText=this.value; renderFeed();" class="accent-emerald-500" />
         </label>
 
         <label class="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
-          <input id="haOnlyFilter" type="checkbox" onchange="renderTable()" class="accent-emerald-500" />
+          <input id="haOnlyFilter" type="checkbox" onchange="renderFeed()" class="accent-emerald-500" />
           只睇平均K線多頭
         </label>
+
+        <!-- 全域 K 線模式切換 -->
+        <div class="flex items-center gap-1 text-xs ml-auto bg-slate-900 p-1 rounded-lg border border-slate-700">
+          <button id="btnStdCandle" onclick="setChartMode('standard')" class="px-2.5 py-1 rounded bg-emerald-600 text-white font-medium transition">標準 K 線</button>
+          <button id="btnHaCandle" onclick="setChartMode('ha')" class="px-2.5 py-1 rounded text-slate-300 hover:text-white transition">平均 K 線 (HA)</button>
+        </div>
       </div>
 
-      <!-- 訊號列表 -->
-      <div class="card overflow-x-auto">
-        <table class="w-full text-left text-sm">
-          <thead class="bg-slate-900/80 text-xs uppercase text-slate-400 border-b border-slate-800">
-            <tr>
-              <th class="px-4 py-3">標的 / 板塊</th>
-              <th class="px-4 py-3">訊號燈號</th>
-              <th class="px-4 py-3 text-right">現價 / 漲跌</th>
-              <th class="px-4 py-3 text-center">RS 強度</th>
-              <th id="volColHeader" class="px-4 py-3 text-center">量比 / 平均K</th>
-              <th class="px-4 py-3 text-right">建議進場區間</th>
-              <th class="px-4 py-3 text-right">結構止損 / T1</th>
-              <th class="px-4 py-3 text-center">操作</th>
-            </tr>
-          </thead>
-          <tbody id="signalTableBody" class="divide-y divide-slate-800/70"></tbody>
-        </table>
+      <!-- 統計與圖例列 -->
+      <div class="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-400">
+        <div>目前顯示 <strong id="shownCount" class="text-white">0</strong> 隻標的（直接向下捲動即可逐隻睇圖）</div>
+        <div class="flex gap-3 flex-wrap">
+          <span class="text-purple-400">— EMA10</span>
+          <span class="text-amber-400">— EMA20</span>
+          <span class="text-sky-400">— EMA60</span>
+          <span class="text-pink-400">— EMA200</span>
+          <span class="text-emerald-400">▲ 突破買入</span>
+          <span class="text-blue-400">▲ 回踩低吸</span>
+        </div>
       </div>
+
+      <!-- 每隻股一張卡片（資料＋圖表上下直排） -->
+      <div id="signalFeed" class="space-y-5"></div>
     </section>
 
     <!-- 頁籤 2：板塊輪動熱力圖 -->
@@ -134,77 +137,14 @@
     </section>
   </main>
 
-  <!-- 個股詳情與圖表 Modal -->
-  <div id="detailModal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="card w-full max-w-4xl max-h-[92vh] overflow-y-auto p-5 space-y-4">
-      <div class="flex items-start justify-between border-b border-slate-800 pb-3">
-        <div>
-          <div class="flex items-center gap-2">
-            <h2 id="modalTitle" class="text-xl font-bold text-white">--</h2>
-            <span id="modalBadge" class="px-2.5 py-0.5 rounded-full text-xs font-medium">--</span>
-          </div>
-          <p id="modalReason" class="text-xs text-slate-400 mt-1">--</p>
-        </div>
-        <button onclick="closeModal()" class="text-slate-400 hover:text-white text-xl px-2">&times;</button>
-      </div>
-
-      <!-- 圖表切換 -->
-      <div class="flex items-center justify-between flex-wrap gap-2">
-        <div class="flex gap-2 text-xs">
-          <button id="btnStdCandle" onclick="setChartMode('standard')" class="px-3 py-1 rounded bg-emerald-600 text-white">標準 K 線</button>
-          <button id="btnHaCandle" onclick="setChartMode('ha')" class="px-3 py-1 rounded bg-slate-800 text-slate-300">平均 K 線 (Heikin-Ashi)</button>
-        </div>
-        <div class="flex gap-3 text-xs text-slate-400 flex-wrap">
-          <span class="text-purple-400">— EMA10</span>
-          <span class="text-amber-400">— EMA20</span>
-          <span class="text-sky-400">— EMA60</span>
-          <span class="text-pink-400">— EMA200</span>
-          <span class="text-emerald-400">▲ 突破買入</span>
-          <span class="text-blue-400">▲ 回踩低吸</span>
-        </div>
-      </div>
-
-      <div id="chartContainer" class="w-full h-80 rounded-lg overflow-hidden border border-slate-800"></div>
-
-      <!-- 倉位風險計算機 -->
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-        <div class="bg-slate-900/70 rounded-lg p-4 border border-slate-800 space-y-2 text-sm">
-          <h3 class="font-semibold text-white">交易計劃摘要</h3>
-          <div class="flex justify-between"><span class="text-slate-400">建議進場區間</span><span id="planEntry" class="text-white font-mono">--</span></div>
-          <div class="flex justify-between"><span class="text-slate-400">ATR 結構止損位</span><span id="planStop" class="text-red-400 font-mono">--</span></div>
-          <div class="flex justify-between"><span class="text-slate-400">第一目標價 (2R)</span><span id="planTarget" class="text-emerald-400 font-mono">--</span></div>
-          <div class="flex justify-between"><span class="text-slate-400">止損距離</span><span id="planRiskPct" class="text-amber-300 font-mono">--</span></div>
-        </div>
-
-        <div class="bg-slate-900/70 rounded-lg p-4 border border-slate-800 space-y-3 text-sm">
-          <h3 class="font-semibold text-white">倉位計算機</h3>
-          <div class="grid grid-cols-2 gap-2">
-            <div>
-              <label class="text-xs text-slate-400">總資金 (USD)</label>
-              <input id="calcCapital" type="number" value="50000" oninput="recalcPosition()" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-white font-mono" />
-            </div>
-            <div>
-              <label class="text-xs text-slate-400">單筆風險 (%)</label>
-              <input id="calcRisk" type="number" step="0.25" value="1" oninput="recalcPosition()" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-white font-mono" />
-            </div>
-          </div>
-          <div class="flex justify-between text-xs pt-1 border-t border-slate-800">
-            <span class="text-slate-400">建議股數：<strong id="calcShares" class="text-emerald-400 text-sm">--</strong> 股</span>
-            <span class="text-slate-400">買入金額：<strong id="calcAmount" class="text-white text-sm">--</strong></span>
-          </div>
-          <button onclick="addCurrentToPortfolio()" class="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs transition">
-            加入模擬倉位追蹤
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <script>
     let appData = { updated_at: "", market_date: "", session_mode: "closed", session_label: "", benchmark: null, sectors: [], stocks: [] };
-    let currentStock = null;
-    let chartInstance = null;
+    let filteredStocks = [];
     let chartMode = "standard";
+    let activeCharts = new Map();
+    let chartObserver = null;
+    let userCapital = 50000;
+    let userRiskPct = 1;
 
     const SIGNAL_MAP = {
       buy: { text: "🟢 買進", cls: "badge-buy" },
@@ -258,8 +198,6 @@
         badge.innerText = data.session_label || "盤後定案";
       }
 
-      document.getElementById("volColHeader").innerText = isIntraday ? "預估量比 / 平均K" : "量比 / 平均K";
-
       if (data.benchmark) {
         const b = data.benchmark;
         const c = b.chg1d >= 0 ? "text-emerald-400" : "text-red-400";
@@ -283,12 +221,12 @@
       secSelect.innerHTML = `<option value="all">全部板塊</option>` +
         uniqueSectors.map(s => `<option value="${s}">${s}</option>`).join("");
 
-      renderTable();
+      renderFeed();
       renderSectors();
       renderPortfolio();
     }
 
-    function renderTable() {
+    function renderFeed() {
       const q = document.getElementById("searchInput").value.trim().toLowerCase();
       const sig = document.getElementById("signalFilter").value;
       const sec = document.getElementById("sectorFilter").value;
@@ -296,7 +234,13 @@
       const haOnly = document.getElementById("haOnlyFilter").checked;
       const isIntraday = appData.session_mode === "intraday";
 
-      const filtered = (appData.stocks || []).filter(s => {
+      if (chartObserver) {
+        chartObserver.disconnect();
+        chartObserver = null;
+      }
+      activeCharts.clear();
+
+      filteredStocks = (appData.stocks || []).filter(s => {
         if (s.signal !== "buy" && s.signal !== "bottom") return false;
         if (q && !s.symbol.toLowerCase().includes(q) && !s.name.toLowerCase().includes(q)) return false;
         if (sig !== "all" && s.signal !== sig) return false;
@@ -306,112 +250,147 @@
         return true;
       });
 
-      const tbody = document.getElementById("signalTableBody");
-      if (!filtered.length) {
-        tbody.innerHTML = `<tr><td colspan="8" class="px-4 py-8 text-center text-slate-500">暫無符合條件的破30日新高或回踩低吸標的</td></tr>`;
+      document.getElementById("shownCount").innerText = filteredStocks.length;
+      const feed = document.getElementById("signalFeed");
+
+      if (!filteredStocks.length) {
+        feed.innerHTML = `<div class="card p-10 text-center text-slate-500">暫無符合條件的破30日新高或回踩低吸標的</div>`;
         return;
       }
 
-      tbody.innerHTML = filtered.map(s => {
+      feed.innerHTML = filteredStocks.map((s, idx) => {
         const meta = SIGNAL_MAP[s.signal] || SIGNAL_MAP.watch;
         const chgCls = s.chg1d >= 0 ? "text-emerald-400" : "text-red-400";
-        const rsCls = s.rs >= 85 ? "text-emerald-400 font-bold" : s.rs >= 75 ? "text-amber-300" : "text-slate-400";
+        const rsCls = s.rs >= 85 ? "text-emerald-400 font-bold" : s.rs >= 75 ? "text-amber-300 font-semibold" : "text-slate-300";
         const estTag = isIntraday ? `<span class="text-[10px] text-amber-400 ml-0.5">估</span>` : "";
-        return `
-          <tr class="hover:bg-slate-800/50 transition cursor-pointer" onclick="openDetail('${s.symbol}')">
-            <td class="px-4 py-3">
-              <div class="font-bold text-white">${s.symbol} <span class="text-xs font-normal text-slate-400">${s.name}</span></div>
-              <div class="text-xs text-slate-500">${s.sector}</div>
-            </td>
-            <td class="px-4 py-3"><span class="px-2.5 py-1 rounded-full text-xs font-medium ${meta.cls}">${meta.text}</span></td>
-            <td class="px-4 py-3 text-right font-mono">
-              <div class="text-white">$${s.price.toFixed(2)}</div>
-              <div class="text-xs ${chgCls}">${s.chg1d >= 0 ? "+" : ""}${s.chg1d.toFixed(2)}%</div>
-            </td>
-            <td class="px-4 py-3 text-center font-mono ${rsCls}">${s.rs}</td>
-            <td class="px-4 py-3 text-center text-xs">
-              <span class="font-mono ${s.volRatio >= 1.5 ? "text-amber-300 font-semibold" : "text-slate-400"}">${s.volRatio.toFixed(1)}x${estTag}</span>
-              <span class="ml-1.5 px-1.5 py-0.5 rounded ${s.haBullish ? "bg-emerald-500/20 text-emerald-400" : "bg-slate-800 text-slate-500"}">
-                ${s.haBullish ? "HA多" : "HA弱"}
-              </span>
-            </td>
-            <td class="px-4 py-3 text-right font-mono text-xs text-slate-300">$${s.entryLow.toFixed(2)} - $${s.entryHigh.toFixed(2)}</td>
-            <td class="px-4 py-3 text-right font-mono text-xs">
-              <div class="text-red-400">止損 $${s.stopLoss.toFixed(2)}</div>
-              <div class="text-emerald-400">T1 $${s.target1.toFixed(2)}</div>
-            </td>
-            <td class="px-4 py-3 text-center">
-              <button class="px-2.5 py-1 rounded bg-slate-800 hover:bg-emerald-600 text-xs text-white transition">圖表</button>
-            </td>
-          </tr>
-        `;
-      }).join("");
-    }
+        const riskPct = ((s.price - s.stopLoss) / s.price * 100);
+        const riskPerShare = Math.max(s.price - s.stopLoss, 0.01);
+        const initShares = Math.floor((userCapital * (userRiskPct / 100)) / riskPerShare);
+        const initAmount = (initShares * s.price).toLocaleString(undefined, { maximumFractionDigits: 0 });
 
-    function renderSectors() {
-      const grid = document.getElementById("sectorGrid");
-      grid.innerHTML = (appData.sectors || []).map(sec => {
-        const c5 = sec.chg5d >= 0 ? "text-emerald-400" : "text-red-400";
-        const c20 = sec.chg20d >= 0 ? "text-emerald-400" : "text-red-400";
-        const barColor = sec.rs >= 70 ? "bg-emerald-500" : sec.rs >= 45 ? "bg-amber-400" : "bg-red-500";
         return `
-          <div onclick="filterBySector('${sec.name}')" class="card p-4 hover:border-emerald-500/50 cursor-pointer transition space-y-3">
-            <div class="flex justify-between items-center">
-              <div>
-                <span class="text-white font-bold">${sec.name}</span>
-                <span class="text-xs text-slate-400 ml-1.5 font-mono">${sec.etf}</span>
+          <article class="card p-4 sm:p-5 space-y-3.5">
+            <!-- 上半部：該股核心數據與交易計劃 -->
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div class="space-y-1">
+                <div class="flex items-center gap-2.5 flex-wrap">
+                  <span class="text-xs font-mono text-slate-500">#${idx + 1}</span>
+                  <h2 class="text-lg font-bold text-white">${s.symbol} <span class="text-sm font-normal text-slate-300">${s.name}</span></h2>
+                  <span class="px-2.5 py-0.5 rounded-full text-xs font-medium ${meta.cls}">${meta.text}</span>
+                  <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-400 text-xs">${s.sector}</span>
+                </div>
+                <p class="text-xs text-slate-400">${s.reason}</p>
               </div>
-              <span class="text-sm font-mono font-bold text-white">RS ${sec.rs}</span>
+
+              <div class="flex items-center gap-2 text-xs">
+                <button onclick="toggleCalcBox('${s.symbol}')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+                  倉位計算
+                </button>
+                <button onclick="addSymbolToPortfolio('${s.symbol}')" class="px-3 py-1.5 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 text-white font-medium transition">
+                  + 加入模擬倉
+                </button>
+              </div>
             </div>
-            <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
-              <div class="${barColor} h-full" style="width:${sec.rs}%"></div>
+
+            <!-- 數據指標條 -->
+            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 bg-slate-900/75 border border-slate-800/90 rounded-lg px-3.5 py-2.5 text-xs">
+              <div>
+                <div class="text-slate-500">現價 / 漲跌</div>
+                <div class="font-mono text-sm text-white font-semibold mt-0.5">
+                  $${s.price.toFixed(2)} <span class="text-xs ${chgCls}">(${s.chg1d >= 0 ? "+" : ""}${s.chg1d.toFixed(2)}%)</span>
+                </div>
+              </div>
+              <div>
+                <div class="text-slate-500">RS 相對強度</div>
+                <div class="font-mono text-sm ${rsCls} mt-0.5">${s.rs}</div>
+              </div>
+              <div>
+                <div class="text-slate-500">${isIntraday ? "預估量比" : "成交量比"} / 平均K</div>
+                <div class="mt-0.5">
+                  <span class="font-mono text-sm ${s.volRatio >= 1.5 ? "text-amber-300 font-semibold" : "text-slate-200"}">${s.volRatio.toFixed(1)}x${estTag}</span>
+                  <span class="ml-1.5 px-1.5 py-0.5 rounded ${s.haBullish ? "bg-emerald-500/20 text-emerald-400" : "bg-slate-800 text-slate-500"}">
+                    ${s.haBullish ? "HA多" : "HA弱"}
+                  </span>
+                </div>
+              </div>
+              <div>
+                <div class="text-slate-500">建議進場區間</div>
+                <div class="font-mono text-sm text-slate-200 mt-0.5">$${s.entryLow.toFixed(2)} - $${s.entryHigh.toFixed(2)}</div>
+              </div>
+              <div>
+                <div class="text-slate-500">ATR 結構止損</div>
+                <div class="font-mono text-sm text-red-400 mt-0.5">$${s.stopLoss.toFixed(2)} <span class="text-xs text-slate-500">(-${riskPct.toFixed(1)}%)</span></div>
+              </div>
+              <div>
+                <div class="text-slate-500">第一目標價 (2R)</div>
+                <div class="font-mono text-sm text-emerald-400 mt-0.5">$${s.target1.toFixed(2)}</div>
+              </div>
             </div>
-            <div class="flex justify-between text-xs font-mono">
-              <span class="text-slate-400">5日: <strong class="${c5}">${sec.chg5d >= 0 ? "+" : ""}${sec.chg5d.toFixed(2)}%</strong></span>
-              <span class="text-slate-400">20日: <strong class="${c20}">${sec.chg20d >= 0 ? "+" : ""}${sec.chg20d.toFixed(2)}%</strong></span>
+
+            <!-- 可收合單股倉位計算條 -->
+            <div id="calc-box-${s.symbol}" class="hidden bg-slate-900/90 border border-slate-700/80 rounded-lg px-3.5 py-2.5 flex flex-wrap items-center gap-4 text-xs">
+              <label class="flex items-center gap-1.5 text-slate-300">
+                <span>總資金 (USD):</span>
+                <input type="number" value="${userCapital}" oninput="updateCardCalc('${s.symbol}', this.value, null)"
+                  class="w-24 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-white font-mono" />
+              </label>
+              <label class="flex items-center gap-1.5 text-slate-300">
+                <span>單筆風險 (%):</span>
+                <input type="number" step="0.25" value="${userRiskPct}" oninput="updateCardCalc('${s.symbol}', null, this.value)"
+                  class="w-16 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-white font-mono" />
+              </label>
+              <div class="text-slate-300">
+                建議買入：<strong id="calc-shares-${s.symbol}" class="text-emerald-400 text-sm font-mono">${initShares}</strong> 股
+                （約 <strong id="calc-amt-${s.symbol}" class="text-white font-mono">$${initAmount}</strong>）
+              </div>
             </div>
-          </div>
+
+            <!-- 下半部：直接內嵌於該股下方嘅互動 K 線圖 -->
+            <div id="chart-${s.symbol}" data-symbol="${s.symbol}" class="stock-chart-box w-full h-[250px] rounded-lg overflow-hidden border border-slate-800/90 bg-[#0d1321]"></div>
+          </article>
         `;
       }).join("");
-    }
 
-    function filterBySector(name) {
-      const secSelect = document.getElementById("sectorFilter");
-      const hasOption = [...secSelect.options].some(o => o.value === name);
-      secSelect.value = hasOption ? name : "all";
-      switchTab("radar");
-      renderTable();
-    }
+      // 立即繪製首 4 隻可見股票圖表，其餘用 IntersectionObserver 滾動到附近時自動繪製
+      filteredStocks.slice(0, 4).forEach(s => {
+        const el = document.getElementById(`chart-${s.symbol}`);
+        if (el) drawStockChart(s, el);
+      });
 
-    function openDetail(symbol) {
-      currentStock = appData.stocks.find(s => s.symbol === symbol);
-      if (!currentStock) return;
-      const meta = SIGNAL_MAP[currentStock.signal] || SIGNAL_MAP.watch;
-      document.getElementById("modalTitle").innerText = `${currentStock.symbol} · ${currentStock.name} ($${currentStock.price.toFixed(2)})`;
-      document.getElementById("modalBadge").className = `px-2.5 py-0.5 rounded-full text-xs font-medium ${meta.cls}`;
-      document.getElementById("modalBadge").innerText = meta.text;
-      document.getElementById("modalReason").innerText = currentStock.reason;
+      if ("IntersectionObserver" in window) {
+        chartObserver = new IntersectionObserver((entries) => {
+          entries.forEach(entry => {
+            if (entry.isIntersecting) {
+              const sym = entry.target.getAttribute("data-symbol");
+              const stock = filteredStocks.find(item => item.symbol === sym);
+              if (stock) drawStockChart(stock, entry.target);
+              chartObserver.unobserve(entry.target);
+            }
+          });
+        }, { rootMargin: "650px 0px" });
 
-      document.getElementById("planEntry").innerText = `$${currentStock.entryLow.toFixed(2)} - $${currentStock.entryHigh.toFixed(2)}`;
-      document.getElementById("planStop").innerText = `$${currentStock.stopLoss.toFixed(2)}`;
-      document.getElementById("planTarget").innerText = `$${currentStock.target1.toFixed(2)}`;
-      const riskPct = ((currentStock.price - currentStock.stopLoss) / currentStock.price * 100);
-      document.getElementById("planRiskPct").innerText = `-${riskPct.toFixed(2)}%`;
-
-      document.getElementById("detailModal").classList.remove("hidden");
-      recalcPosition();
-      setTimeout(() => drawChart(), 50);
-    }
-
-    function closeModal() {
-      document.getElementById("detailModal").classList.add("hidden");
+        document.querySelectorAll(".stock-chart-box").forEach(box => {
+          if (box.dataset.rendered !== "1") {
+            chartObserver.observe(box);
+          }
+        });
+      } else {
+        filteredStocks.slice(4).forEach(s => {
+          const el = document.getElementById(`chart-${s.symbol}`);
+          if (el) drawStockChart(s, el);
+        });
+      }
     }
 
     function setChartMode(mode) {
       chartMode = mode;
-      document.getElementById("btnStdCandle").className = mode === "standard" ? "px-3 py-1 rounded bg-emerald-600 text-white" : "px-3 py-1 rounded bg-slate-800 text-slate-300";
-      document.getElementById("btnHaCandle").className = mode === "ha" ? "px-3 py-1 rounded bg-emerald-600 text-white" : "px-3 py-1 rounded bg-slate-800 text-slate-300";
-      drawChart();
+      document.getElementById("btnStdCandle").className = mode === "standard"
+        ? "px-2.5 py-1 rounded bg-emerald-600 text-white font-medium transition"
+        : "px-2.5 py-1 rounded text-slate-300 hover:text-white transition";
+      document.getElementById("btnHaCandle").className = mode === "ha"
+        ? "px-2.5 py-1 rounded bg-emerald-600 text-white font-medium transition"
+        : "px-2.5 py-1 rounded text-slate-300 hover:text-white transition";
+      renderFeed();
     }
 
     function toHeikinAshi(candles) {
@@ -431,28 +410,32 @@
       return ha;
     }
 
-    function drawChart() {
-      const container = document.getElementById("chartContainer");
+    function drawStockChart(stock, container) {
+      if (!container || container.dataset.rendered === "1") return;
+      if (!stock || !stock.candles || !stock.candles.length) return;
+      container.dataset.rendered = "1";
       container.innerHTML = "";
-      if (!currentStock || !currentStock.candles || !currentStock.candles.length) return;
 
-      chartInstance = LightweightCharts.createChart(container, {
+      const chart = LightweightCharts.createChart(container, {
         layout: { background: { color: "#0d1321" }, textColor: "#94a3b8" },
         grid: { vertLines: { color: "#1e293b" }, horzLines: { color: "#1e293b" } },
-        width: container.clientWidth,
-        height: 320,
-        timeScale: { borderColor: "#1e293b" }
+        width: container.clientWidth || 900,
+        height: 250,
+        timeScale: { borderColor: "#1e293b" },
+        // 關閉滾輪縮放圖表，確保頁面向下捲動時唔會卡住
+        handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+        handleScale: { mouseWheel: false, pinch: true, axisPressedMouseMove: true }
       });
 
-      const candleSeries = chartInstance.addCandlestickSeries({
+      const candleSeries = chart.addCandlestickSeries({
         upColor: "#10b981", downColor: "#ef4444", borderVisible: false, wickUpColor: "#10b981", wickDownColor: "#ef4444"
       });
 
-      const data = chartMode === "ha" ? toHeikinAshi(currentStock.candles) : currentStock.candles;
+      const candles = stock.candles;
+      const data = chartMode === "ha" ? toHeikinAshi(candles) : candles;
       candleSeries.setData(data);
 
       // 標記 30 日新高突破（綠箭嘴）及破頂後回踩 EMA10/20（藍箭嘴）
-      const candles = currentStock.candles;
       const isBreakoutAt = (idx) => {
         if (idx < 30) return false;
         let prev30High = -Infinity;
@@ -496,7 +479,7 @@
       candleSeries.setMarkers(markers);
 
       const addEma = (key, color, width = 1.5) => {
-        const s = chartInstance.addLineSeries({ color, lineWidth: width, priceLineVisible: false });
+        const s = chart.addLineSeries({ color, lineWidth: width, priceLineVisible: false });
         s.setData(candles.filter(c => c[key] != null).map(c => ({ time: c.time, value: c[key] })));
       };
       addEma("ema10", "#c084fc", 1.2);
@@ -504,19 +487,63 @@
       addEma("ema60", "#38bdf8", 1.5);
       addEma("ema200", "#f472b6", 1.5);
 
-      candleSeries.createPriceLine({ price: currentStock.stopLoss, color: "#ef4444", lineWidth: 1, lineStyle: 2, title: "止損" });
-      candleSeries.createPriceLine({ price: currentStock.target1, color: "#10b981", lineWidth: 1, lineStyle: 2, title: "T1" });
-      chartInstance.timeScale().fitContent();
+      candleSeries.createPriceLine({ price: stock.stopLoss, color: "#ef4444", lineWidth: 1, lineStyle: 2, title: "止損" });
+      candleSeries.createPriceLine({ price: stock.target1, color: "#10b981", lineWidth: 1, lineStyle: 2, title: "T1" });
+      chart.timeScale().fitContent();
+      activeCharts.set(stock.symbol, chart);
     }
 
-    function recalcPosition() {
-      if (!currentStock) return;
-      const cap = Number(document.getElementById("calcCapital").value) || 0;
-      const riskPct = Number(document.getElementById("calcRisk").value) || 0;
-      const riskPerShare = Math.max(currentStock.price - currentStock.stopLoss, 0.01);
-      const shares = Math.floor((cap * (riskPct / 100)) / riskPerShare);
-      document.getElementById("calcShares").innerText = shares;
-      document.getElementById("calcAmount").innerText = `$${(shares * currentStock.price).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
+    function toggleCalcBox(symbol) {
+      const box = document.getElementById(`calc-box-${symbol}`);
+      if (box) box.classList.toggle("hidden");
+    }
+
+    function updateCardCalc(symbol, capVal, riskVal) {
+      if (capVal !== null) userCapital = Number(capVal) || 0;
+      if (riskVal !== null) userRiskPct = Number(riskVal) || 0;
+      const stock = filteredStocks.find(s => s.symbol === symbol);
+      if (!stock) return;
+      const riskPerShare = Math.max(stock.price - stock.stopLoss, 0.01);
+      const shares = Math.floor((userCapital * (userRiskPct / 100)) / riskPerShare);
+      const sharesEl = document.getElementById(`calc-shares-${symbol}`);
+      const amtEl = document.getElementById(`calc-amt-${symbol}`);
+      if (sharesEl) sharesEl.innerText = shares;
+      if (amtEl) amtEl.innerText = `$${(shares * stock.price).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
+    }
+
+    function renderSectors() {
+      const grid = document.getElementById("sectorGrid");
+      grid.innerHTML = (appData.sectors || []).map(sec => {
+        const c5 = sec.chg5d >= 0 ? "text-emerald-400" : "text-red-400";
+        const c20 = sec.chg20d >= 0 ? "text-emerald-400" : "text-red-400";
+        const barColor = sec.rs >= 70 ? "bg-emerald-500" : sec.rs >= 45 ? "bg-amber-400" : "bg-red-500";
+        return `
+          <div onclick="filterBySector('${sec.name}')" class="card p-4 hover:border-emerald-500/50 cursor-pointer transition space-y-3">
+            <div class="flex justify-between items-center">
+              <div>
+                <span class="text-white font-bold">${sec.name}</span>
+                <span class="text-xs text-slate-400 ml-1.5 font-mono">${sec.etf}</span>
+              </div>
+              <span class="text-sm font-mono font-bold text-white">RS ${sec.rs}</span>
+            </div>
+            <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+              <div class="${barColor} h-full" style="width:${sec.rs}%"></div>
+            </div>
+            <div class="flex justify-between text-xs font-mono">
+              <span class="text-slate-400">5日: <strong class="${c5}">${sec.chg5d >= 0 ? "+" : ""}${sec.chg5d.toFixed(2)}%</strong></span>
+              <span class="text-slate-400">20日: <strong class="${c20}">${sec.chg20d >= 0 ? "+" : ""}${sec.chg20d.toFixed(2)}%</strong></span>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function filterBySector(name) {
+      const secSelect = document.getElementById("sectorFilter");
+      const hasOption = [...secSelect.options].some(o => o.value === name);
+      secSelect.value = hasOption ? name : "all";
+      switchTab("radar");
+      renderFeed();
     }
 
     function getPortfolio() {
@@ -528,23 +555,23 @@
       renderPortfolio();
     }
 
-    function addCurrentToPortfolio() {
-      if (!currentStock) return;
+    function addSymbolToPortfolio(symbol) {
+      const stock = (appData.stocks || []).find(s => s.symbol === symbol);
+      if (!stock) return;
       const list = getPortfolio();
-      if (list.some(p => p.symbol === currentStock.symbol)) {
-        alert(`${currentStock.symbol} 已經在模擬倉入面。`);
+      if (list.some(p => p.symbol === stock.symbol)) {
+        alert(`${stock.symbol} 已經在模擬倉入面。`);
         return;
       }
       list.push({
-        symbol: currentStock.symbol,
-        name: currentStock.name,
+        symbol: stock.symbol,
+        name: stock.name,
         buyDate: appData.market_date || new Date().toISOString().slice(0, 10),
-        cost: currentStock.price,
-        stopLoss: currentStock.stopLoss
+        cost: stock.price,
+        stopLoss: stock.stopLoss
       });
       savePortfolio(list);
-      closeModal();
-      switchTab("portfolio");
+      alert(`已將 ${stock.symbol} 加入模擬倉位追蹤。`);
     }
 
     function removePosition(symbol) {
@@ -560,7 +587,7 @@
       document.getElementById("posCount").innerText = list.length;
       const tbody = document.getElementById("portfolioBody");
       if (!list.length) {
-        tbody.innerHTML = `<tr><td colspan="7" class="px-4 py-8 text-center text-slate-500">暫未有模擬持倉，可於訊號雷達點擊個股加入追蹤。</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="7" class="px-4 py-8 text-center text-slate-500">暫未有模擬持倉，可於訊號雷達點擊「+ 加入模擬倉」追蹤。</td></tr>`;
         return;
       }
       tbody.innerHTML = list.map(p => {
@@ -599,6 +626,15 @@
           : "px-4 py-2 rounded-lg text-sm font-medium bg-slate-800 text-slate-300 hover:bg-slate-700";
       });
     }
+
+    window.addEventListener("resize", () => {
+      activeCharts.forEach((chart, symbol) => {
+        const container = document.getElementById(`chart-${symbol}`);
+        if (container && container.clientWidth > 0) {
+          chart.applyOptions({ width: container.clientWidth });
+        }
+      });
+    });
 
     loadSignals();
   </script>
