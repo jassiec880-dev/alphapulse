@@ -2,8 +2,8 @@ name: Daily US Stock Signals Update
 
 on:
   schedule:
-    # 覆蓋冬夏令嘅美東 15:05（收市前 1 小時）及 17:05（收市後 1 小時）
-    - cron: '5 19,20,21,22 * * 1-5'
+    # 覆蓋冬夏令嘅美東 14:05（收市前 2 小時）及 17:05（收市後 1 小時）
+    - cron: '5 18,19,21,22 * * 1-5'
   workflow_dispatch:
 
 permissions:
@@ -13,25 +13,40 @@ jobs:
   update-signals:
     runs-on: ubuntu-latest
     steps:
-      - name: Check US Eastern Time
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check US Eastern Time Window
         id: check_time
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          ET_HOUR=$(TZ="America/New_York" date +%H)
-          echo "Current US Eastern Hour: $ET_HOUR"
-          if [ "$ET_HOUR" = "15" ] || [ "$ET_HOUR" = "17" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "Not target ET hour (15 or 17), skipping."
-          fi
 
-      - name: Checkout repository
-        if: steps.check_time.outputs.run == 'true'
-        uses: actions/checkout@v4
+          ET_DATE=$(TZ="America/New_York" date +%Y-%m-%d)
+          ET_H=$(TZ="America/New_York" date +%-H)
+          ET_M=$(TZ="America/New_York" date +%-M)
+          ET_MINS=$((ET_H * 60 + ET_M))
+          echo "Current US Eastern Time: $ET_DATE $(printf '%02d:%02d' $ET_H $ET_M)"
+
+          # 收市前 2 小時窗口：美東 14:00 - 14:55
+          if [ "$ET_MINS" -ge 840 ] && [ "$ET_MINS" -le 895 ]; then
+            echo "2-hour pre-close window matched."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          # 收市後窗口：美東 16:15 - 19:55（容許 GitHub 排隊延遲逾 2 小時）
+          elif [ "$ET_MINS" -ge 975 ] && [ "$ET_MINS" -le 1195 ]; then
+            if [ -f signals.json ] && grep -Eq "\"market_date\"[[:space:]]*:[[:space:]]*\"$ET_DATE\"" signals.json && grep -Eq '"session_mode"[[:space:]]*:[[:space:]]*"closed"' signals.json; then
+              echo "Post-close data for $ET_DATE already updated, skipping."
+              echo "run=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "Post-close window matched."
+              echo "run=true" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "Outside target ET windows, skipping."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Set up Python
         if: steps.check_time.outputs.run == 'true'
