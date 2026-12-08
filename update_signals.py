@@ -59,7 +59,6 @@ GICS_TO_ZH = {
     "Real Estate": "房地產",
 }
 
-# 若網路無法讀取成分股列表時嘅備援核心股池
 FALLBACK_UNIVERSE = [
     ("NVDA", "輝達", "科技"), ("MSFT", "微軟", "科技"), ("AAPL", "蘋果", "科技"),
     ("AVGO", "博通", "科技"), ("FTNT", "飛塔", "科技"), ("PANW", "Palo Alto", "科技"),
@@ -86,7 +85,6 @@ def fetch_index_constituents():
     """自動合併 個人自選股 + 標普500 + 納指100 成分股"""
     universe_map = {}
 
-    # 1. 先放入個人自選股（優先保留自訂中文名與主題分類）
     for sym, name, sec in CUSTOM_TICKERS:
         t = normalize_ticker(sym)
         if t:
@@ -95,7 +93,6 @@ def fetch_index_constituents():
     sp500_count = 0
     ndx_count = 0
 
-    # 2. 抓取標普 500 成分股
     try:
         resp = requests.get("https://en.wikipedia.org/wiki/List_of_S%26P_500_companies", headers=HEADERS, timeout=20)
         resp.raise_for_status()
@@ -117,7 +114,6 @@ def fetch_index_constituents():
     except Exception as e:
         print(f"[Warning] Failed to fetch S&P 500 list: {e}")
 
-    # 3. 抓取納指 100 成分股
     try:
         resp = requests.get("https://en.wikipedia.org/wiki/Nasdaq-100", headers=HEADERS, timeout=20)
         resp.raise_for_status()
@@ -141,7 +137,6 @@ def fetch_index_constituents():
     except Exception as e:
         print(f"[Warning] Failed to fetch Nasdaq-100 list: {e}")
 
-    # 若兩大指數均抓取失敗，啟用備援清單
     if sp500_count == 0 and ndx_count == 0:
         print("[Warning] Using fallback universe list.")
         for sym, name, sec in FALLBACK_UNIVERSE:
@@ -177,7 +172,6 @@ def is_ha_bullish(df):
 
 
 def download_in_batches(symbols, batch_size=120):
-    """分批下載歷史行情，避免一次請求過大觸發 Yahoo Finance 限速"""
     data_dict = {}
     unique_syms = list(dict.fromkeys(symbols))
     total = len(unique_syms)
@@ -219,7 +213,6 @@ def download_in_batches(symbols, batch_size=120):
 
 
 def detect_session(market_date):
-    """判斷目前是否為美股常規盤中時段，若是則按時間比例推算全日成交量倍數"""
     try:
         now_et = datetime.now(ZoneInfo("America/New_York"))
     except Exception:
@@ -227,8 +220,8 @@ def detect_session(market_date):
 
     today_et = now_et.strftime("%Y-%m-%d")
     now_mins = now_et.hour * 60 + now_et.minute
-    open_mins = 9 * 60 + 30   # 09:30 ET
-    close_mins = 16 * 60      # 16:00 ET（全日共 390 分鐘）
+    open_mins = 9 * 60 + 30
+    close_mins = 16 * 60
 
     if market_date == today_et and open_mins < now_mins < close_mins:
         elapsed_mins = max(15, now_mins - open_mins)
@@ -236,6 +229,36 @@ def detect_session(market_date):
         return "intraday", f"尾盤預覽（預估量比 ×{vol_multiplier:.2f}）", vol_multiplier
 
     return "closed", "盤後定案", 1.0
+
+
+def analyze_30d_breakout_and_pullback(df):
+    """
+    判斷：
+    1. is_breakout_today: 今日盤中突破前 30 個交易日最高價，且收市守穩於新高附近（>= 99.5%）
+    2. days_since_breakout: 過去 1~29 個交易日內最近一次突破當時 30 日新高距今交易日數（無則回傳 None）
+    """
+    highs = df["High"].values
+    closes = df["Close"].values
+    n = len(df)
+    if n < 62:
+        return False, None
+
+    # 檢查今日是否破 30 日新高
+    prev_30d_high = float(np.max(highs[-31:-1]))
+    is_breakout_today = bool(highs[-1] > prev_30d_high and closes[-1] >= prev_30d_high * 0.995)
+
+    # 檢查過去 1~29 個交易日內是否曾破過當時嘅 30 日新高
+    days_since_breakout = None
+    for k in range(1, 30):
+        idx = n - 1 - k
+        if idx < 30:
+            break
+        prior_high = float(np.max(highs[idx - 30:idx]))
+        if highs[idx] > prior_high and closes[idx] >= prior_high * 0.99:
+            days_since_breakout = k
+            break
+
+    return is_breakout_today, days_since_breakout
 
 
 def main():
@@ -303,17 +326,16 @@ def main():
             continue
 
         avg_vol = float(v.iloc[-21:-1].mean()) if len(v) > 21 else float(v.mean())
-        # 非自選股剔除日均成交額低於 500 萬美元嘅異常冷門標的
         if symbol not in custom_set and (avg_vol * price) < 5_000_000:
             continue
 
+        ema10 = c.ewm(span=10, adjust=False).mean()
         ema20 = c.ewm(span=20, adjust=False).mean()
         ema60 = c.ewm(span=60, adjust=False).mean()
         ema200 = c.ewm(span=200, adjust=False).mean()
         atr14 = calc_atr(df, 14)
 
         chg1d = (price / float(c.iloc[-2]) - 1) * 100
-        chg5d = (price / float(c.iloc[-6]) - 1) * 100
         r20 = (price / float(c.iloc[-21]) - 1) * 100
         r60 = (price / float(c.iloc[-61]) - 1) * 100
         r120 = (price / float(c.iloc[-min(121, len(c))]) - 1) * 100
@@ -322,9 +344,11 @@ def main():
         projected_vol = float(v.iloc[-1]) * vol_multiplier
         vol_ratio = projected_vol / avg_vol if avg_vol > 0 else 1.0
 
-        e20, e60, e200 = float(ema20.iloc[-1]), float(ema60.iloc[-1]), float(ema200.iloc[-1])
+        e10, e20, e60, e200 = float(ema10.iloc[-1]), float(ema20.iloc[-1]), float(ema60.iloc[-1]), float(ema200.iloc[-1])
         atr_val = float(atr14.iloc[-1]) if np.isfinite(atr14.iloc[-1]) else price * 0.03
         ha_bull = is_ha_bullish(df.tail(30))
+
+        is_breakout_today, days_since_bo = analyze_30d_breakout_and_pullback(df)
 
         # 結構止損（取 2xATR 與近 10 日低點較高者，限制在 3%~12% 內）
         recent_low = float(df["Low"].iloc[-10:].min()) * 0.99
@@ -337,7 +361,6 @@ def main():
         entry_low = max(e20, price - 0.5 * atr_val)
         entry_high = price + 0.35 * atr_val
 
-        # 最近 65 根 K 線供互動圖表繪製
         tail = df.tail(65)
         candles = []
         for dt, row in tail.iterrows():
@@ -347,6 +370,7 @@ def main():
                 "high": safe_float(row["High"]),
                 "low": safe_float(row["Low"]),
                 "close": safe_float(row["Close"]),
+                "ema10": safe_float(ema10.loc[dt]),
                 "ema20": safe_float(ema20.loc[dt]),
                 "ema60": safe_float(ema60.loc[dt]),
                 "ema200": safe_float(ema200.loc[dt]),
@@ -356,15 +380,16 @@ def main():
             "symbol": symbol,
             "name": f"★ {name}" if symbol in custom_set else name,
             "sector": sector,
-            "price": safe_float(price), "chg1d": safe_float(chg1d), "chg5d": safe_float(chg5d),
+            "price": safe_float(price), "chg1d": safe_float(chg1d),
             "volRatio": safe_float(vol_ratio), "haBullish": ha_bull,
-            "ema20": safe_float(e20), "ema60": safe_float(e60), "ema200": safe_float(e200),
+            "ema10": safe_float(e10), "ema20": safe_float(e20), "ema60": safe_float(e60), "ema200": safe_float(e200),
             "entryLow": safe_float(entry_low), "entryHigh": safe_float(entry_high),
             "stopLoss": safe_float(stop_loss), "target1": safe_float(target1),
             "candles": candles, "_raw_rs": raw_rs,
+            "_is_bo": is_breakout_today, "_days_since_bo": days_since_bo,
         })
 
-    # 計算全股池 RS 百分位並判定四種燈號
+    # 計算全股池 RS 百分位並判定訊號
     rs_series = pd.Series([s["_raw_rs"] for s in temp_stocks])
     rs_ranks = (rs_series.rank(pct=True) * 99).round().astype(int)
     vol_word = "預估量比" if session_mode == "intraday" else "量比"
@@ -373,25 +398,36 @@ def main():
     for idx, s in enumerate(temp_stocks):
         rs = int(rs_ranks.iloc[idx])
         s["rs"] = rs
-        p, e20, e60, e200 = s["price"], s["ema20"], s["ema60"], s["ema200"]
+        p, e10, e20, e60, e200 = s["price"], s["ema10"], s["ema20"], s["ema60"], s["ema200"]
         dist_e20 = (p - e20) / e20 * 100
+        is_bo = s["_is_bo"]
+        days_since_bo = s["_days_since_bo"]
 
-        # 520 隻大股池下，買進門檻設為 RS >= 75（前 25% 強勢領頭羊）
-        if p > e20 > e60 and p > e200 and rs >= 75 and dist_e20 <= 18:
+        # 判斷現價是否回踩至 EMA10 或 EMA20 附近（±2.5% 內，且未跌穿 EMA20 超過 2.5%）
+        near_ema10 = abs(p - e10) / e10 <= 0.025
+        near_ema20 = abs(p - e20) / e20 <= 0.025
+        between_10_20 = (e20 * 0.975) <= p <= (e10 * 1.02)
+        in_pullback_zone = (near_ema10 or near_ema20 or between_10_20) and (p >= e20 * 0.975)
+
+        # 1. 買進：均線多頭 + RS >= 75 + 今日破 30 日新高 + 防過度追高
+        if is_bo and p > e10 > e20 > e60 and p > e200 and rs >= 75 and dist_e20 <= 18:
             s["signal"] = "buy"
-            s["reason"] = f"均線多頭排列＋RS {rs} 領跑大盤" + ("＋平均K線轉強" if s["haBullish"] else "")
-        elif p > e20 and (e20 <= e60 or p > e200 * 0.98) and (s["chg5d"] > 2 or s["volRatio"] >= 1.2):
+            s["reason"] = f"突破30日新高＋均線多頭＋RS {rs}（{vol_word} {s['volRatio']}x）"
+        # 2. 回踩低吸（原抄底）：30日內曾破30日新高 + 今日回吐至 EMA10/20 附近 + 趨勢未壞
+        elif (not is_bo) and (days_since_bo is not None) and in_pullback_zone and e10 > e20 > e60 and p > e200 and rs >= 75:
             s["signal"] = "bottom"
-            s["reason"] = f"站回 EMA20 轉強（5日 {s['chg5d']:+.1f}%，{vol_word} {s['volRatio']}x），留意底部反轉突破"
+            ma_target = "EMA10" if abs(p - e10) <= abs(p - e20) else "EMA20"
+            s["reason"] = f"{days_since_bo}日前曾破30日新高，現回踩 {ma_target} 附近支撐（RS {rs}）"
         elif p >= e60 or rs >= 55:
             s["signal"] = "watch"
-            s["reason"] = "中期結構仍穩或動能消化中，等待放量突破訊號"
+            s["reason"] = "結構仍穩或整理中，等待破30日新高或回踩均線訊號"
         else:
             s["signal"] = "avoid"
             s["reason"] = "跌破主要均線且相對強度偏弱，暫時避開"
 
         del s["_raw_rs"]
-        del s["chg5d"]
+        del s["_is_bo"]
+        del s["_days_since_bo"]
         final_stocks.append(s)
 
     order = {"buy": 0, "bottom": 1, "watch": 2, "avoid": 3}
