@@ -172,6 +172,42 @@ def is_ha_bullish(df):
     return bool(ha_close.iloc[-1] > ha_open[-1])
 
 
+def build_weekly_candles(df, limit=60):
+    """由日線合成週線（W-FRI）並計算 10 / 20 / 40 週均線"""
+    src = df.copy()
+    if src.index.tz is not None:
+        src.index = src.index.tz_localize(None)
+    w_df = src.resample("W-FRI").agg({
+        "Open": "first",
+        "High": "max",
+        "Low": "min",
+        "Close": "last",
+    }).dropna(subset=["Open", "High", "Low", "Close"])
+
+    if len(w_df) < 10:
+        return []
+
+    wc = w_df["Close"]
+    w_ema10 = wc.ewm(span=10, adjust=False).mean()
+    w_ema20 = wc.ewm(span=20, adjust=False).mean()
+    w_ema40 = wc.ewm(span=40, adjust=False).mean()
+
+    tail = w_df.tail(limit)
+    weekly = []
+    for dt, row in tail.iterrows():
+        weekly.append({
+            "time": dt.strftime("%Y-%m-%d"),
+            "open": safe_float(row["Open"]),
+            "high": safe_float(row["High"]),
+            "low": safe_float(row["Low"]),
+            "close": safe_float(row["Close"]),
+            "ema10": safe_float(w_ema10.loc[dt]),
+            "ema20": safe_float(w_ema20.loc[dt]),
+            "ema40": safe_float(w_ema40.loc[dt]),
+        })
+    return weekly
+
+
 def download_in_batches(symbols, batch_size=120):
     data_dict = {}
     unique_syms = list(dict.fromkeys(symbols))
@@ -375,6 +411,8 @@ def main():
                 "ema200": safe_float(ema200.loc[dt]),
             })
 
+        weekly_candles = build_weekly_candles(df, limit=60)
+
         temp_stocks.append({
             "symbol": symbol,
             "name": f"★ {name}" if symbol in custom_set else name,
@@ -384,8 +422,8 @@ def main():
             "ema10": safe_float(e10), "ema20": safe_float(e20), "ema60": safe_float(e60), "ema200": safe_float(e200),
             "entryLow": safe_float(entry_low), "entryHigh": safe_float(entry_high),
             "stopLoss": safe_float(stop_loss), "target1": safe_float(target1),
-            "candles": candles, "_raw_rs": raw_rs,
-            "_is_bo": is_breakout_today, "_days_since_bo": days_since_bo,
+            "candles": candles, "weeklyCandles": weekly_candles,
+            "_raw_rs": raw_rs, "_is_bo": is_breakout_today, "_days_since_bo": days_since_bo,
         })
 
     # 計算全股池 RS 百分位並判定訊號
@@ -412,7 +450,7 @@ def main():
         if is_bo and p > e10 > e20 > e60 and p > e200 and rs >= 75 and dist_e20 <= 18:
             s["signal"] = "buy"
             s["reason"] = f"突破30日新高＋均線多頭＋RS {rs}（{vol_word} {s['volRatio']}x）"
-        # 2. 回踩低吸（原抄底）：30日內曾破30日新高 + 今日回吐至 EMA10/20 附近 + 趨勢未壞
+        # 2. 回踩低吸：30日內曾破30日新高 + 今日回吐至 EMA10/20 附近 + 趨勢未壞
         elif (not is_bo) and (days_since_bo is not None) and in_pullback_zone and e10 > e20 > e60 and p > e200 and rs >= 75:
             s["signal"] = "bottom"
             ma_target = "EMA10" if abs(p - e10) <= abs(p - e20) else "EMA20"
