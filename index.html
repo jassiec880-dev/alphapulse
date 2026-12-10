@@ -56,7 +56,7 @@
       <button onclick="switchTab('portfolio')" id="tab-portfolio" class="px-4 py-2 rounded-lg text-sm font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">模擬倉位 (<span id="posCount">0</span>)</button>
     </div>
 
-    <!-- 頁籤 1：每日訊號雷達（每隻股卡片下方直接附帶走勢圖） -->
+    <!-- 頁籤 1：每日訊號雷達（每隻股下方左右分格：左日線、右週線） -->
     <section id="view-radar" class="space-y-4">
       <!-- 吸頂篩選列 -->
       <div class="sticky top-[61px] z-20 card p-3.5 shadow-lg shadow-black/40 flex flex-wrap items-center gap-3">
@@ -92,18 +92,18 @@
 
       <!-- 統計與圖例列 -->
       <div class="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-400">
-        <div>目前顯示 <strong id="shownCount" class="text-white">0</strong> 隻標的（直接向下捲動即可逐隻睇圖）</div>
+        <div>目前顯示 <strong id="shownCount" class="text-white">0</strong> 隻標的（左格日線 · 右格週線）</div>
         <div class="flex gap-3 flex-wrap">
-          <span class="text-purple-400">— EMA10</span>
-          <span class="text-amber-400">— EMA20</span>
-          <span class="text-sky-400">— EMA60</span>
+          <span class="text-purple-400">— EMA10 (10週)</span>
+          <span class="text-amber-400">— EMA20 (20週)</span>
+          <span class="text-sky-400">— EMA60 (40週)</span>
           <span class="text-pink-400">— EMA200</span>
-          <span class="text-emerald-400">▲ 突破買入</span>
-          <span class="text-blue-400">▲ 回踩低吸</span>
+          <span class="text-emerald-400">▲ 突破</span>
+          <span class="text-blue-400">▲ 回踩</span>
         </div>
       </div>
 
-      <!-- 每隻股一張卡片（資料＋圖表上下直排） -->
+      <!-- 每隻股一張卡片 -->
       <div id="signalFeed" class="space-y-5"></div>
     </section>
 
@@ -267,6 +267,7 @@
         const riskPerShare = Math.max(s.price - s.stopLoss, 0.01);
         const initShares = Math.floor((userCapital * (userRiskPct / 100)) / riskPerShare);
         const initAmount = (initShares * s.price).toLocaleString(undefined, { maximumFractionDigits: 0 });
+        const hasFullWeekly = Array.isArray(s.weeklyCandles) && s.weeklyCandles.length > 0;
 
         return `
           <article class="card p-4 sm:p-5 space-y-3.5">
@@ -345,16 +346,32 @@
               </div>
             </div>
 
-            <!-- 下半部：直接內嵌於該股下方嘅互動 K 線圖 -->
-            <div id="chart-${s.symbol}" data-symbol="${s.symbol}" class="stock-chart-box w-full h-[250px] rounded-lg overflow-hidden border border-slate-800/90 bg-[#0d1321]"></div>
+            <!-- 下半部：左右分格圖表（左：日線 / 右：週線） -->
+            <div data-symbol="${s.symbol}" class="stock-chart-pair grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between text-[11px] px-1">
+                  <span class="font-semibold text-slate-300">日線圖 (Daily · 近 65 日)</span>
+                  <span class="text-slate-500">EMA 10 / 20 / 60 / 200</span>
+                </div>
+                <div id="chart-daily-${s.symbol}" class="w-full h-[270px] rounded-lg overflow-hidden border border-slate-800/90 bg-[#0d1321]"></div>
+              </div>
+
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between text-[11px] px-1">
+                  <span class="font-semibold text-slate-300">週線圖 (Weekly · ${hasFullWeekly ? "近 60 週" : "近 3 個月"})</span>
+                  <span class="text-slate-500">${hasFullWeekly ? "10週 / 20週 / 40週線" : "週線結構與止損位"}</span>
+                </div>
+                <div id="chart-weekly-${s.symbol}" class="w-full h-[270px] rounded-lg overflow-hidden border border-slate-800/90 bg-[#0d1321]"></div>
+              </div>
+            </div>
           </article>
         `;
       }).join("");
 
-      // 立即繪製首 4 隻可見股票圖表，其餘用 IntersectionObserver 滾動到附近時自動繪製
-      filteredStocks.slice(0, 4).forEach(s => {
-        const el = document.getElementById(`chart-${s.symbol}`);
-        if (el) drawStockChart(s, el);
+      // 立即繪製首 3 隻可見股票雙圖，其餘滾動到附近時自動繪製
+      filteredStocks.slice(0, 3).forEach(s => {
+        const pairEl = document.querySelector(`.stock-chart-pair[data-symbol="${s.symbol}"]`);
+        if (pairEl) drawStockPairCharts(s, pairEl);
       });
 
       if ("IntersectionObserver" in window) {
@@ -363,21 +380,21 @@
             if (entry.isIntersecting) {
               const sym = entry.target.getAttribute("data-symbol");
               const stock = filteredStocks.find(item => item.symbol === sym);
-              if (stock) drawStockChart(stock, entry.target);
+              if (stock) drawStockPairCharts(stock, entry.target);
               chartObserver.unobserve(entry.target);
             }
           });
-        }, { rootMargin: "650px 0px" });
+        }, { rootMargin: "550px 0px" });
 
-        document.querySelectorAll(".stock-chart-box").forEach(box => {
-          if (box.dataset.rendered !== "1") {
-            chartObserver.observe(box);
+        document.querySelectorAll(".stock-chart-pair").forEach(pair => {
+          if (pair.dataset.rendered !== "1") {
+            chartObserver.observe(pair);
           }
         });
       } else {
-        filteredStocks.slice(4).forEach(s => {
-          const el = document.getElementById(`chart-${s.symbol}`);
-          if (el) drawStockChart(s, el);
+        filteredStocks.slice(3).forEach(s => {
+          const pairEl = document.querySelector(`.stock-chart-pair[data-symbol="${s.symbol}"]`);
+          if (pairEl) drawStockPairCharts(s, pairEl);
         });
       }
     }
@@ -410,30 +427,64 @@
       return ha;
     }
 
-    function drawStockChart(stock, container) {
-      if (!container || container.dataset.rendered === "1") return;
-      if (!stock || !stock.candles || !stock.candles.length) return;
-      container.dataset.rendered = "1";
-      container.innerHTML = "";
+    // 若 signals.json 尚未包含 weeklyCandles 時嘅自動週線合併備援
+    function buildWeeklyFallback(dailyCandles) {
+      const weeks = [];
+      let cur = null;
+      let curKey = "";
 
-      const chart = LightweightCharts.createChart(container, {
+      for (const c of dailyCandles) {
+        const d = new Date(c.time + "T00:00:00Z");
+        const day = d.getUTCDay() || 7; // 1(週一) .. 7(週日)
+        const monday = new Date(d);
+        monday.setUTCDate(d.getUTCDate() - (day - 1));
+        const weekKey = monday.toISOString().slice(0, 10);
+
+        if (weekKey !== curKey) {
+          if (cur) weeks.push(cur);
+          curKey = weekKey;
+          cur = { time: c.time, open: c.open, high: c.high, low: c.low, close: c.close };
+        } else {
+          cur.time = c.time;
+          cur.high = Math.max(cur.high, c.high);
+          cur.low = Math.min(cur.low, c.low);
+          cur.close = c.close;
+        }
+      }
+      if (cur) weeks.push(cur);
+      return weeks;
+    }
+
+    function createBaseChart(container) {
+      return LightweightCharts.createChart(container, {
         layout: { background: { color: "#0d1321" }, textColor: "#94a3b8" },
         grid: { vertLines: { color: "#1e293b" }, horzLines: { color: "#1e293b" } },
-        width: container.clientWidth || 900,
-        height: 250,
+        width: container.clientWidth || 560,
+        height: 270,
         timeScale: { borderColor: "#1e293b" },
-        // 關閉滾輪縮放圖表，確保頁面向下捲動時唔會卡住
         handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
         handleScale: { mouseWheel: false, pinch: true, axisPressedMouseMove: true }
       });
+    }
 
-      const candleSeries = chart.addCandlestickSeries({
+    function drawStockPairCharts(stock, pairContainer) {
+      if (!pairContainer || pairContainer.dataset.rendered === "1") return;
+      if (!stock || !stock.candles || !stock.candles.length) return;
+      pairContainer.dataset.rendered = "1";
+
+      const dailyBox = document.getElementById(`chart-daily-${stock.symbol}`);
+      const weeklyBox = document.getElementById(`chart-weekly-${stock.symbol}`);
+      if (!dailyBox || !weeklyBox) return;
+
+      // 1. 左邊：日線圖
+      dailyBox.innerHTML = "";
+      const dailyChart = createBaseChart(dailyBox);
+      const dailySeries = dailyChart.addCandlestickSeries({
         upColor: "#10b981", downColor: "#ef4444", borderVisible: false, wickUpColor: "#10b981", wickDownColor: "#ef4444"
       });
 
       const candles = stock.candles;
-      const data = chartMode === "ha" ? toHeikinAshi(candles) : candles;
-      candleSeries.setData(data);
+      dailySeries.setData(chartMode === "ha" ? toHeikinAshi(candles) : candles);
 
       // 標記 30 日新高突破（綠箭嘴）及破頂後回踩 EMA10/20（藍箭嘴）
       const isBreakoutAt = (idx) => {
@@ -453,44 +504,55 @@
         if (bo) {
           lastBoIdx = i;
           if (c.ema20 != null && c.ema60 != null && c.close > c.ema20 && c.ema20 > c.ema60) {
-            markers.push({
-              time: c.time,
-              position: "belowBar",
-              color: "#10b981",
-              shape: "arrowUp",
-              text: "突破"
-            });
+            markers.push({ time: c.time, position: "belowBar", color: "#10b981", shape: "arrowUp", text: "突破" });
           }
         } else if (i - lastBoIdx >= 1 && i - lastBoIdx < 30 && c.ema10 != null && c.ema20 != null) {
           const near10 = Math.abs(c.close - c.ema10) / c.ema10 <= 0.025;
           const near20 = Math.abs(c.close - c.ema20) / c.ema20 <= 0.025;
           const between = c.close >= c.ema20 * 0.975 && c.close <= c.ema10 * 1.02;
           if ((near10 || near20 || between) && c.close >= c.ema20 * 0.975 && c.ema10 > c.ema20) {
-            markers.push({
-              time: c.time,
-              position: "belowBar",
-              color: "#3b82f6",
-              shape: "arrowUp",
-              text: "回踩"
-            });
+            markers.push({ time: c.time, position: "belowBar", color: "#3b82f6", shape: "arrowUp", text: "回踩" });
           }
         }
       }
-      candleSeries.setMarkers(markers);
+      dailySeries.setMarkers(markers);
 
-      const addEma = (key, color, width = 1.5) => {
+      const addLine = (chart, src, key, color, width = 1.5) => {
+        const pts = src.filter(c => c[key] != null).map(c => ({ time: c.time, value: c[key] }));
+        if (!pts.length) return;
         const s = chart.addLineSeries({ color, lineWidth: width, priceLineVisible: false });
-        s.setData(candles.filter(c => c[key] != null).map(c => ({ time: c.time, value: c[key] })));
+        s.setData(pts);
       };
-      addEma("ema10", "#c084fc", 1.2);
-      addEma("ema20", "#fbbf24", 1.5);
-      addEma("ema60", "#38bdf8", 1.5);
-      addEma("ema200", "#f472b6", 1.5);
+      addLine(dailyChart, candles, "ema10", "#c084fc", 1.2);
+      addLine(dailyChart, candles, "ema20", "#fbbf24", 1.5);
+      addLine(dailyChart, candles, "ema60", "#38bdf8", 1.5);
+      addLine(dailyChart, candles, "ema200", "#f472b6", 1.5);
 
-      candleSeries.createPriceLine({ price: stock.stopLoss, color: "#ef4444", lineWidth: 1, lineStyle: 2, title: "止損" });
-      candleSeries.createPriceLine({ price: stock.target1, color: "#10b981", lineWidth: 1, lineStyle: 2, title: "T1" });
-      chart.timeScale().fitContent();
-      activeCharts.set(stock.symbol, chart);
+      dailySeries.createPriceLine({ price: stock.stopLoss, color: "#ef4444", lineWidth: 1, lineStyle: 2, title: "止損" });
+      dailySeries.createPriceLine({ price: stock.target1, color: "#10b981", lineWidth: 1, lineStyle: 2, title: "T1" });
+      dailyChart.timeScale().fitContent();
+
+      // 2. 右邊：週線圖
+      weeklyBox.innerHTML = "";
+      const weeklyChart = createBaseChart(weeklyBox);
+      const weeklySeries = weeklyChart.addCandlestickSeries({
+        upColor: "#10b981", downColor: "#ef4444", borderVisible: false, wickUpColor: "#10b981", wickDownColor: "#ef4444"
+      });
+
+      const wCandles = (Array.isArray(stock.weeklyCandles) && stock.weeklyCandles.length)
+        ? stock.weeklyCandles
+        : buildWeeklyFallback(candles);
+
+      weeklySeries.setData(chartMode === "ha" ? toHeikinAshi(wCandles) : wCandles);
+      addLine(weeklyChart, wCandles, "ema10", "#c084fc", 1.3);
+      addLine(weeklyChart, wCandles, "ema20", "#fbbf24", 1.5);
+      addLine(weeklyChart, wCandles, "ema40", "#38bdf8", 1.5);
+
+      weeklySeries.createPriceLine({ price: stock.stopLoss, color: "#ef4444", lineWidth: 1, lineStyle: 2, title: "止損" });
+      weeklySeries.createPriceLine({ price: stock.target1, color: "#10b981", lineWidth: 1, lineStyle: 2, title: "T1" });
+      weeklyChart.timeScale().fitContent();
+
+      activeCharts.set(stock.symbol, { daily: dailyChart, weekly: weeklyChart });
     }
 
     function toggleCalcBox(symbol) {
@@ -628,10 +690,14 @@
     }
 
     window.addEventListener("resize", () => {
-      activeCharts.forEach((chart, symbol) => {
-        const container = document.getElementById(`chart-${symbol}`);
-        if (container && container.clientWidth > 0) {
-          chart.applyOptions({ width: container.clientWidth });
+      activeCharts.forEach((pair, symbol) => {
+        const dailyBox = document.getElementById(`chart-daily-${symbol}`);
+        const weeklyBox = document.getElementById(`chart-weekly-${symbol}`);
+        if (pair.daily && dailyBox && dailyBox.clientWidth > 0) {
+          pair.daily.applyOptions({ width: dailyBox.clientWidth });
+        }
+        if (pair.weekly && weeklyBox && weeklyBox.clientWidth > 0) {
+          pair.weekly.applyOptions({ width: weeklyBox.clientWidth });
         }
       });
     });
